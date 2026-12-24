@@ -46,7 +46,11 @@ npm run deploy -- --dry-run
 
 5. Mở URL production, đăng nhập bằng email mặc định, tạo thư mục con và tải thử một tệp. Dùng cửa sổ riêng tư để kiểm tra một tài khoản ngoài danh sách bị từ chối.
 
-Để cấp quyền cho nhiều người, sửa `ALLOWED_EMAILS` trong `wrangler.jsonc` thành danh sách email cách nhau bằng dấu phẩy, rồi chạy `npm run deploy`. Khi Google OAuth đang dùng danh sách Test users, cập nhật danh sách đó cùng lúc.
+## Triển khai tự động từ GitHub
+
+Cloudflare Workers Builds kết nối repo `githubcuongit091199/mi-farm-manage` với Worker production `manage`. Mỗi lần push lên `master`, Cloudflare chạy `npm run check && npm test`, rồi chạy `npm run deploy` nếu kiểm tra thành công. Xem lịch sử tại **Workers & Pages → manage → Deployments**. Các nhánh khác không có bản preview.
+
+Để cấp quyền cho nhiều người, sửa `ALLOWED_EMAILS` trong `wrangler.jsonc` thành danh sách email cách nhau bằng dấu phẩy, rồi push lên `master`. Khi Google OAuth đang dùng danh sách Test users, cập nhật danh sách đó cùng lúc.
 
 ## Dung lượng và lưu dữ liệu
 

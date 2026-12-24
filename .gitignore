@@ -1,0 +1,15 @@
+node_modules/
+.wrangler/
+
+# Local environment and OAuth credentials
+.dev.vars*
+!.dev.vars.example
+.env*
+client_secret*.json
+wrangler.local.jsonc
+
+# Local artifacts
+coverage/
+npm-debug.log*
+Thumbs.db
+.DS_Store

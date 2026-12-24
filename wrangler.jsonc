@@ -1,0 +1,36 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "manage",
+	"main": "src/worker.js",
+	"compatibility_date": "2025-12-24",
+	"workers_dev": true,
+	"preview_urls": false,
+	"triggers": {
+		"crons": [
+			"23 18 * * *"
+		]
+	},
+	"assets": {
+		"directory": "./public",
+		"run_worker_first": [
+			"/api/*",
+			"/auth/*"
+		]
+	},
+	"vars": {
+		"ALLOWED_EMAILS": "ng.qcuong091199@gmail.com"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "kho-tep",
+			"database_id": "a600ace3-92dc-43b4-9be4-e4bbe64a147c"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "kho-tep-private"
+		}
+	]
+}

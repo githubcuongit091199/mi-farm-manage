@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { after, before, test } from 'node:test';
+import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { unstable_splitSqlQuery } from 'wrangler';
+
+const origin = 'http://localhost';
+const owner = 'ng.qcuong091199@gmail.com';
+const worker = new Miniflare(convertV4MiniflareOptions({
+  modules: [
+    { type: 'ESModule', path: 'test-entry.js', contents: `
+      import { handle } from './src/worker.js';
+      async function google(url, options) {
+        if (url.endsWith('/token')) {
+          const code = options.body.get('code');
+          return Response.json(code === 'no-token' ? null : { access_token: code });
+        }
+        const code = options.headers.Authorization.slice(7);
+        if (code === 'no-profile') return Response.json(null);
+        return Response.json({
+          email: code === 'other' ? 'not-allowed@example.com' : '${owner}',
+          email_verified: code !== 'unverified'
+        });
+      }
+      export default { fetch: (request, env) => handle(request, env, google) };
+    ` },
+    ...['worker.js', 'auth.js', 'http.js'].map(name => ({ type: 'ESModule', path: 'src/' + name }))
+  ],
+  compatibilityDate: '2025-12-24',
+  bindings: { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test' },
+  d1Databases: { DB: 'test-db' },
+  r2Buckets: { FILES: 'test-files' }
+}));
+
+before(async () => {
+  const sql = await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
+  const db = await worker.getD1Database('DB');
+  await db.batch(unstable_splitSqlQuery(sql).map(statement => db.prepare(statement)));
+});
+after(async () => worker.dispose());
+
+function request(path, { method = 'GET', cookie, body, headers, sameOrigin = true } = {}) {
+  const requestHeaders = new Headers(headers);
+  if (cookie) requestHeaders.set('Cookie', cookie);
+  if (method !== 'GET' && sameOrigin) requestHeaders.set('Origin', origin);
+  return worker.dispatchFetch(origin + path, { method, headers: requestHeaders, body, redirect: 'manual' });
+}
+
+async function authenticate(code, wrongState = false) {
+  const start = await request('/auth/google');
+  assert.equal(start.status, 303);
+  const redirect = new URL(start.headers.get('Location'));
+  assert.equal(redirect.searchParams.get('code_challenge_method'), 'S256');
+  const oauth = start.headers.getSetCookie()[0].split(';')[0];
+  const query = new URLSearchParams({ code, state: wrongState ? 'wrong' : redirect.searchParams.get('state') });
+  return request('/auth/callback?' + query, { cookie: oauth });
+}
+
+test('requires a valid Google callback and a verified allowlisted email', async () => {
+  assert.equal((await request('/api/entries')).status, 401);
+  assert.equal((await request('/api/files/10000000-0000-0000-0000-000000000000')).status, 401);
+  assert.equal((await request('/api/session', { cookie: 'kho_session=invalid' }).then(r => r.json())).email, null);
+  assert.equal((await authenticate('ok', true)).headers.get('Location'), '/?auth=retry');
+  assert.equal((await authenticate('no-token')).headers.get('Location'), '/?auth=retry');
+  for (const code of ['no-profile', 'unverified', 'other']) {
+    const response = await authenticate(code);
+    assert.equal(response.headers.get('Location'), '/?auth=denied');
+    assert.equal(response.headers.getSetCookie().length, 1);
+  }
+});
+
+test('creates nested folders and protects upload, search, preview, download, and deletion', async () => {
+  const loggedIn = await authenticate('ok');
+  assert.equal(loggedIn.headers.get('Location'), '/');
+  const cookie = loggedIn.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  assert.equal((await request('/api/session', { cookie }).then(r => r.json())).email, owner);
+
+  const folder = (data, sameOrigin = true) => request('/api/folders', {
+    method: 'POST', cookie, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), sameOrigin
+  });
+  assert.equal((await folder({ name: 'A' }, false)).status, 403);
+  assert.equal((await folder(null)).status, 400);
+  assert.equal((await folder({ name: null })).status, 400);
+  assert.equal((await folder({ name: 'A', parent: '10000000-0000-0000-0000-000000000000' })).status, 404);
+  const first = await folder({ name: 'A', parent: null });
+  assert.equal(first.status, 201);
+  const a = (await first.json()).id;
+  assert.equal((await folder({ name: 'A' })).status, 409);
+  const b = (await folder({ name: 'B', parent: a }).then(r => r.json())).id;
+  const c = (await folder({ name: 'C', parent: b }).then(r => r.json())).id;
+  const nested = await request('/api/entries?parent=' + c, { cookie }).then(r => r.json());
+  assert.deepEqual(nested.trail.map(item => item.name), ['A', 'B', 'C']);
+  assert.deepEqual(nested.entries, []);
+
+  const path = '/api/files?' + new URLSearchParams({ name: 'Ảnh Đẹp.png', parent: c });
+  const source = new Uint8Array([137, 80, 78, 71]);
+  const uploaded = await request(path, { method: 'POST', cookie, body: source, headers: { 'Content-Type': 'image/png', 'Content-Length': '4' } });
+  assert.equal(uploaded.status, 201, await uploaded.clone().text());
+  const filePath = '/api/files/' + (await uploaded.json()).id;
+  const search = await request('/api/entries?q=anh+dep', { cookie }).then(r => r.json());
+  assert.equal(search.entries[0].name, 'Ảnh Đẹp.png');
+  assert.equal(search.entries[0].parent_name, 'C');
+  assert.equal((await request(filePath)).status, 401);
+  const download = await request(filePath, { cookie });
+  assert.match(download.headers.get('Content-Disposition'), /^attachment/);
+  assert.deepEqual(new Uint8Array(await download.arrayBuffer()), source);
+  const preview = await request(filePath + '?inline=1', { cookie });
+  assert.equal(preview.headers.get('Content-Type'), 'image/png');
+  assert.match(preview.headers.get('Content-Disposition'), /^inline/);
+  assert.equal((await request('/api/storage', { cookie }).then(r => r.json())).bytes, 4);
+
+  const db = await worker.getD1Database('DB');
+  await db.prepare('UPDATE storage_usage SET bytes = 9000000000 WHERE id = 1').run();
+  const tooMuch = await request(path, { method: 'POST', cookie, body: source, headers: { 'Content-Length': '4' } });
+  assert.equal(tooMuch.status, 409);
+  await db.prepare('UPDATE storage_usage SET bytes = 4 WHERE id = 1').run();
+
+  assert.equal((await request(filePath, { method: 'DELETE', cookie })).status, 200);
+  assert.equal((await request(filePath, { cookie })).status, 404);
+  assert.equal((await request('/api/storage', { cookie }).then(r => r.json())).bytes, 0);
+  assert.equal((await request('/auth/logout', { method: 'POST', cookie })).status, 200);
+  assert.equal((await request('/api/entries', { cookie })).status, 401);
+});

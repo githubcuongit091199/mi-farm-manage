@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f3">
+  <title>Kho Tệp</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="login-frame" id="login">
+    <header class="brand"><img src="/mark.svg" alt="" width="38" height="38"> Kho Tệp</header>
+    <main class="login-layout">
+      <section class="login-panel">
+        <div class="login-copy">
+          <h1>Kho tài liệu<br>riêng của bạn.</h1>
+          <p>Sắp xếp thư mục, lưu ảnh và tài liệu, rồi tìm lại mọi thứ từ một nơi.</p>
+          <a class="button primary google" id="google" href="/auth/google" hidden>
+            <svg aria-hidden="true" viewBox="0 0 48 48" width="20" height="20">
+              <path fill="#4285F4" d="M43.6 24.5q0-2.1-.4-4H24v7.6h11a9.6 9.6 0 0 1-4.1 6.3v5h6.7c3.9-3.6 6-8.8 6-14.9Z"/>
+              <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5a12.3 12.3 0 0 1-18.3-6.5H5.8v5.2A20 20 0 0 0 24 44Z"/>
+              <path fill="#FBBC05" d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.2H5.8a20 20 0 0 0 0 17.6z"/>
+              <path fill="#EA4335" d="M24 11.9a10.8 10.8 0 0 1 7.6 3l5.6-5.5A19 19 0 0 0 24 4 20 20 0 0 0 5.8 15.2l6.8 5.2A12 12 0 0 1 24 12Z"/>
+            </svg>
+            Đăng nhập với Google
+          </a>
+          <p class="feedback" id="auth-message" role="status">Đang kiểm tra phiên đăng nhập…</p>
+          <div class="access-note">Chỉ tài khoản được cấp quyền mới có thể truy cập.</div>
+        </div>
+      </section>
+      <div class="login-art" aria-hidden="true">
+        <span class="art-circle art-circle-one"></span><span class="art-circle art-circle-two"></span>
+        <div class="art-files">
+          <div class="art-sheet"><span></span><span></span><span></span></div>
+          <div class="art-tab"></div>
+          <div class="art-folder"><span></span></div>
+          <div class="art-lock"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></svg></div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="workspace" id="workspace" hidden>
+    <aside class="side">
+      <div class="brand"><img src="/mark.svg" alt="" width="38" height="38"> Kho Tệp</div>
+      <nav aria-label="Điều hướng chính">
+        <button type="button" id="home" class="nav-button" aria-current="page">Tệp của tôi</button>
+      </nav>
+      <div class="side-bottom">
+        <div class="usage">
+          <div class="usage-label">Dung lượng</div>
+          <progress id="usage-bar" max="1" value="0" aria-label="Dung lượng đã sử dụng"></progress>
+          <div id="usage-text">Đang tính dung lượng…</div>
+        </div>
+        <div class="account">
+          <span id="avatar" aria-hidden="true"></span>
+          <div><span class="account-title">Tài khoản Google</span><span id="email"></span></div>
+          <button type="button" id="logout" class="icon-button" aria-label="Đăng xuất" title="Đăng xuất"></button>
+        </div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="toolbar">
+        <div class="search-box">
+          <span id="search-icon" aria-hidden="true"></span>
+          <input id="search" type="search" placeholder="Tìm thư mục hoặc tệp…" aria-label="Tìm thư mục hoặc tệp">
+          <kbd aria-hidden="true">/</kbd>
+        </div>
+        <div class="actions">
+          <button id="new-folder" class="button secondary" type="button">Thư mục mới</button>
+          <button id="upload" class="button primary" type="button">Tải tệp lên</button>
+          <input id="files" type="file" multiple hidden>
+        </div>
+      </header>
+      <nav class="crumbs" id="trail" aria-label="Đường dẫn thư mục"></nav>
+      <h1 id="heading">Tệp của tôi</h1>
+      <p class="subheading" id="subheading">Duyệt thư mục và tài liệu trong kho của bạn.</p>
+      <section class="file-panel" aria-label="Danh sách tệp">
+        <div class="table-wrap" id="table-wrap" hidden>
+          <table>
+            <thead><tr><th scope="col">Tên</th><th scope="col">Ngày tạo</th><th scope="col">Kích thước</th><th scope="col"><span class="sr-only">Thao tác</span></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div class="empty" id="empty">
+          <span class="empty-icon" id="empty-icon" aria-hidden="true"></span>
+          <h2 id="empty-title">Đang tải…</h2>
+          <p id="empty-text"></p>
+        </div>
+        <div class="pager" id="pager" hidden>
+          <button id="previous" class="button secondary" type="button">Trang trước</button>
+          <span id="page"></span>
+          <button id="next" class="button secondary" type="button">Trang sau</button>
+        </div>
+      </section>
+      <p class="feedback" id="status" role="status"></p>
+    </main>
+  </div>
+  <dialog id="folder-dialog">
+    <form id="folder-form">
+      <h2>Tạo thư mục</h2>
+      <label for="folder-name">Tên thư mục</label>
+      <input id="folder-name" type="text" maxlength="255" required autofocus>
+      <p class="feedback" id="folder-error" role="status"></p>
+      <div class="actions">
+        <button class="button secondary" id="cancel-folder" type="button">Hủy</button>
+        <button class="button primary" id="create-folder" type="submit">Tạo thư mục</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="preview-dialog">
+    <div class="preview-header"><h2 id="preview-title"></h2><button class="icon-button" id="close-preview" type="button" aria-label="Đóng ảnh xem trước"></button></div>
+    <div class="preview-body"><img id="preview-image" alt=""><p id="preview-error" hidden>Không thể xem ảnh này.</p></div>
+  </dialog>
+  <dialog id="delete-dialog">
+    <form id="delete-form">
+      <h2>Xóa tệp?</h2>
+      <p id="delete-text"></p>
+      <p class="feedback" id="delete-error" role="status"></p>
+      <div class="actions">
+        <button class="button secondary" id="cancel-delete" type="button">Hủy</button>
+        <button class="button danger" id="confirm-delete" type="submit">Xóa tệp</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

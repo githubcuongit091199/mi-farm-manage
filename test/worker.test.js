@@ -69,7 +69,7 @@ test('requires a valid Google callback and a verified allowlisted email', async 
   }
 });
 
-test('creates nested folders and protects upload, search, preview, download, and deletion', async () => {
+test('manages files in nested folders and protects upload, edit, download, and deletion', async () => {
   const loggedIn = await authenticate('ok');
   assert.equal(loggedIn.headers.get('Location'), '/');
   const cookie = loggedIn.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
@@ -109,6 +109,44 @@ test('creates nested folders and protects upload, search, preview, download, and
   assert.match(preview.headers.get('Content-Disposition'), /^inline/);
   assert.equal((await request('/api/storage', { cookie }).then(r => r.json())).bytes, 4);
 
+  const patch = (data, options = {}) => request(filePath, {
+    method: 'PATCH', cookie, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data), ...options
+  });
+  assert.equal((await patch({ name: 'Mới.png' }, { cookie: undefined })).status, 401);
+  assert.equal((await patch({ name: 'Mới.png' }, { sameOrigin: false })).status, 403);
+  for (const invalid of [null, [], {}, { name: null }, { name: ' ' }, { parent: '' }, { parent: false }]) {
+    assert.equal((await patch(invalid)).status, 400);
+  }
+  const missingParent = '10000000-0000-0000-0000-000000000000';
+  assert.equal((await patch({ name: 'Chưa đổi.png', parent: missingParent })).status, 404);
+  assert.equal((await patch({ parent: search.entries[0].id })).status, 404);
+  const folderEdit = await request('/api/files/' + c, {
+    method: 'PATCH', cookie, body: JSON.stringify({ name: 'Không đổi thư mục' })
+  });
+  assert.equal(folderEdit.status, 404);
+  assert.equal((await request('/api/entries?parent=' + c, { cookie }).then(r => r.json())).entries[0].name, 'Ảnh Đẹp.png');
+  assert.equal((await request('/api/entries?parent=' + c + '&folders=1', { cookie }).then(r => r.json())).entries.length, 0);
+  assert.deepEqual((await request('/api/entries?parent=' + b + '&folders=1', { cookie })
+    .then(r => r.json())).entries.map(entry => entry.id), [c]);
+
+  const renamed = await patch({ name: 'Đã đổi.png' });
+  assert.equal(renamed.status, 200, await renamed.clone().text());
+  assert.deepEqual((await request('/api/entries?q=anh+dep', { cookie }).then(r => r.json())).entries, []);
+  const renamedSearch = await request('/api/entries?q=da+doi', { cookie }).then(r => r.json());
+  assert.equal(renamedSearch.entries[0].parent_id, c);
+  assert.equal((await patch({ parent: b })).status, 200);
+  assert.deepEqual((await request('/api/entries?parent=' + c, { cookie }).then(r => r.json())).entries, []);
+  const movedSearch = await request('/api/entries?q=da+doi', { cookie }).then(r => r.json());
+  assert.equal(movedSearch.entries[0].parent_id, b);
+  assert.equal(movedSearch.entries[0].parent_name, 'B');
+  assert.equal((await patch({ parent: null })).status, 200);
+  assert.equal((await request('/api/entries?q=da+doi', { cookie }).then(r => r.json())).entries[0].parent_id, null);
+  const editedDownload = await request(filePath, { cookie });
+  assert.equal(decodeURIComponent(editedDownload.headers.get('Content-Disposition').split("''")[1]), 'Đã đổi.png');
+  assert.deepEqual(new Uint8Array(await editedDownload.arrayBuffer()), source);
+  assert.equal((await request('/api/storage', { cookie }).then(r => r.json())).bytes, 4);
+
   const db = await worker.getD1Database('DB');
   await db.prepare('UPDATE storage_usage SET bytes = 9000000000 WHERE id = 1').run();
   const tooMuch = await request(path, { method: 'POST', cookie, body: source, headers: { 'Content-Length': '4' } });
@@ -117,6 +155,7 @@ test('creates nested folders and protects upload, search, preview, download, and
 
   assert.equal((await request(filePath, { method: 'DELETE', cookie })).status, 200);
   assert.equal((await request(filePath, { cookie })).status, 404);
+  assert.equal((await patch({ name: 'Đã xóa.png' })).status, 404);
   assert.equal((await request('/api/storage', { cookie }).then(r => r.json())).bytes, 0);
   assert.equal((await request('/auth/logout', { method: 'POST', cookie })).status, 200);
   assert.equal((await request('/api/entries', { cookie })).status, 401);

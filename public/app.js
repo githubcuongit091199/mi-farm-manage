@@ -10,9 +10,14 @@ const paths = {
   file: '<path d="M6 3h7l5 5v13H6zM13 3v6h5m-9 4h6m-6 4h6"/>',
   logout: '<path d="M10 4H5v16h5m0-8h11m-4-4 4 4-4 4"/>',
   trash: '<path d="M4 6h16M9 6V4h6v2m3 0-1 14H7L6 6m4 4v6m4-6v6"/>',
+  edit: '<path d="m14 6 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15z"/>',
+  move: '<path d="M21 8V7a2 2 0 0 0-2-2h-7L10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M9 13h12m-4-4 4 4-4 4"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>'
 };
-const state = { parent: null, offset: 0, next: null, maxUpload: 95_000_000, request: null, timer: null, uploading: false, pendingDelete: null };
+const state = {
+  parent: null, offset: 0, next: null, maxUpload: 95_000_000, request: null, timer: null,
+  uploading: false, pendingDelete: null, pendingRename: null, move: null
+};
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
@@ -54,20 +59,20 @@ function showLogin(message = '', configured = true) {
   $('auth-message').textContent = message;
 }
 
-function folderLink(label, destination, className) {
+function folderLink(label, destination, className, select = navigate) {
   const button = element('button', className, label);
   button.type = 'button';
-  button.onclick = () => navigate(destination);
+  button.onclick = () => select(destination);
   return button;
 }
 
-function renderTrail(trail, searching) {
-  const root = folderLink('Tệp của tôi', null);
+function renderTrail(trail, searching, container = $('trail'), select = navigate) {
+  const root = folderLink('Tệp của tôi', null, '', select);
   const nodes = [root];
   for (const folder of trail) {
     const separator = element('span');
     separator.innerHTML = icon('arrow', 12);
-    nodes.push(separator, folderLink(folder.name, folder.id));
+    nodes.push(separator, folderLink(folder.name, folder.id, '', select));
   }
   if (searching) {
     const separator = element('span');
@@ -75,7 +80,7 @@ function renderTrail(trail, searching) {
     nodes.push(separator, element('span', '', 'Tìm kiếm'));
   }
   nodes.at(-1).setAttribute('aria-current', 'page');
-  $('trail').replaceChildren(...nodes);
+  container.replaceChildren(...nodes);
 }
 
 function action(name, label, url, onClick) {
@@ -130,8 +135,12 @@ function renderRow(entry, searching) {
   const actions = element('td');
   if (!folder) {
     const buttons = element('div', 'row-actions');
-    buttons.append(action('download', 'Tải xuống ' + entry.name, path),
-      action('trash', 'Xóa ' + entry.name, null, () => promptDelete(entry)));
+    buttons.append(
+      action('download', 'Tải xuống ' + entry.name, path),
+      action('edit', 'Đổi tên ' + entry.name, null, () => promptRename(entry)),
+      action('move', 'Di chuyển ' + entry.name, null, () => promptMove(entry)),
+      action('trash', 'Xóa ' + entry.name, null, () => promptDelete(entry))
+    );
     actions.append(buttons);
   }
   row.append(lead, element('td', 'meta', date.format(entry.created_at)), element('td', 'meta', fileSize(entry.size)), actions);
@@ -245,6 +254,77 @@ function promptDelete(entry) {
   $('delete-dialog').showModal();
 }
 
+function updateFile(entry, changes) {
+  return api('/api/files/' + encodeURIComponent(entry.id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes)
+  });
+}
+
+function promptRename(entry) {
+  state.pendingRename = entry;
+  $('rename-name').value = entry.name;
+  $('rename-error').textContent = '';
+  $('rename-dialog').showModal();
+  $('rename-name').select();
+}
+
+function promptMove(entry) {
+  state.move = { entry, parent: null, request: null, saving: false };
+  $('move-name').textContent = entry.name;
+  $('move-trail').replaceChildren();
+  $('move-dialog').showModal();
+  void loadMoveFolder(entry.parent_id ?? null);
+}
+
+async function loadMoveFolder(parent, offset = 0) {
+  const picker = state.move;
+  if (!picker || picker.saving) return;
+  picker.request?.abort();
+  const request = new AbortController();
+  picker.request = request;
+  const list = $('move-folders');
+  const more = $('move-more');
+  $('confirm-move').disabled = true;
+  $('move-error').textContent = '';
+  more.hidden = true;
+  if (!offset) list.replaceChildren(element('p', '', 'Đang tải thư mục…'));
+  const query = new URLSearchParams({ folders: '1', offset: String(offset) });
+  if (parent) query.set('parent', parent);
+  try {
+    const { entries, trail, next } = await api('/api/entries?' + query, { signal: request.signal });
+    if (request.signal.aborted) return;
+    picker.parent = parent;
+    renderTrail(trail, false, $('move-trail'), loadMoveFolder);
+    if (!offset) list.replaceChildren();
+    const folders = entries.map(folder => {
+      const button = folderLink(folder.name, folder.id, 'move-folder', loadMoveFolder);
+      const label = element('span', '', folder.name);
+      button.innerHTML = icon('folder');
+      button.append(label);
+      return button;
+    });
+    list.append(...folders);
+    if (!offset && !folders.length) list.append(element('p', '', 'Không có thư mục con.'));
+    if (next !== null) {
+      more.textContent = 'Xem thêm thư mục';
+      more.onclick = () => loadMoveFolder(parent, next);
+      more.hidden = false;
+    }
+    $('confirm-move').disabled = parent === (picker.entry.parent_id ?? null);
+    if (offset) folders[0]?.focus();
+    else $('move-trail').querySelector('[aria-current="page"]')?.focus();
+  } catch (error) {
+    if (request.signal.aborted) return;
+    if (!offset) list.replaceChildren();
+    $('move-error').textContent = error.message;
+    more.textContent = 'Thử lại';
+    more.onclick = () => loadMoveFolder(parent, offset);
+    more.hidden = false;
+  }
+}
+
 $('home').insertAdjacentHTML('afterbegin', icon('folder'));
 $('new-folder').insertAdjacentHTML('afterbegin', icon('add'));
 $('upload').insertAdjacentHTML('afterbegin', icon('upload'));
@@ -306,6 +386,58 @@ $('preview-dialog').onclose = () => $('preview-image').removeAttribute('src');
 $('preview-image').onerror = () => {
   $('preview-image').hidden = true;
   $('preview-error').hidden = false;
+};
+$('cancel-rename').onclick = () => $('rename-dialog').close();
+$('rename-dialog').oncancel = event => {
+  if ($('confirm-rename').disabled) event.preventDefault();
+};
+$('rename-form').onsubmit = async event => {
+  event.preventDefault();
+  const entry = state.pendingRename;
+  if (!entry || $('confirm-rename').disabled) return;
+  $('confirm-rename').disabled = true;
+  $('cancel-rename').disabled = true;
+  $('rename-error').textContent = '';
+  try {
+    await updateFile(entry, { name: $('rename-name').value });
+    $('rename-dialog').close();
+    $('status').textContent = 'Đã đổi tên tệp.';
+    await refresh();
+  } catch (error) {
+    $('rename-error').textContent = error.message;
+  } finally {
+    $('confirm-rename').disabled = false;
+    $('cancel-rename').disabled = false;
+  }
+};
+$('cancel-move').onclick = () => $('move-dialog').close();
+$('move-dialog').oncancel = event => {
+  if (state.move?.saving) event.preventDefault();
+};
+$('move-dialog').onclose = () => {
+  state.move?.request?.abort();
+  state.move = null;
+};
+$('move-form').onsubmit = async event => {
+  event.preventDefault();
+  const picker = state.move;
+  if (!picker || $('confirm-move').disabled) return;
+  picker.saving = true;
+  $('confirm-move').disabled = true;
+  $('cancel-move').disabled = true;
+  $('move-error').textContent = '';
+  try {
+    await updateFile(picker.entry, { parent: picker.parent });
+    $('move-dialog').close();
+    $('status').textContent = 'Đã di chuyển tệp.';
+    await refresh();
+  } catch (error) {
+    $('move-error').textContent = error.message;
+    $('confirm-move').disabled = false;
+  } finally {
+    picker.saving = false;
+    $('cancel-move').disabled = false;
+  }
 };
 $('cancel-delete').onclick = () => $('delete-dialog').close();
 $('delete-form').onsubmit = async event => {

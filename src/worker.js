@@ -39,12 +39,13 @@ async function list(env, url) {
   const query = searchable((url.searchParams.get('q') ?? '').trim().slice(0, 255));
   const offset = Number(url.searchParams.get('offset') ?? 0);
   if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, 'Trang không hợp lệ.');
+  const kindFilter = url.searchParams.get('folders') === '1' ? " AND kind = 'folder'" : '';
 
   const entries = query
     ? env.DB.prepare(`SELECT ${columns}, (SELECT name FROM entries p WHERE p.id = e.parent_id) AS parent_name
-        FROM entries e WHERE status = 'ready' AND instr(search_name, ?) > 0
+        FROM entries e WHERE status = 'ready'${kindFilter} AND instr(search_name, ?) > 0
         ORDER BY kind DESC, search_name, id LIMIT ? OFFSET ?`).bind(query, pageSize + 1, offset)
-    : env.DB.prepare(`SELECT ${columns} FROM entries WHERE status = 'ready' AND parent_id IS ?
+    : env.DB.prepare(`SELECT ${columns} FROM entries WHERE status = 'ready'${kindFilter} AND parent_id IS ?
         ORDER BY kind DESC, search_name, id LIMIT ? OFFSET ?`).bind(parent, pageSize + 1, offset);
   const trail = env.DB.prepare(`WITH RECURSIVE tree(id, parent_id, name, depth) AS (
       SELECT id, parent_id, name, 0 FROM entries WHERE id = ? AND kind = 'folder'
@@ -59,13 +60,20 @@ async function list(env, url) {
   });
 }
 
-/** @param {Env} env @param {Request} request */
-async function makeFolder(env, request) {
+/** @param {Request} request */
+async function readObject(request) {
   let input;
   try { input = await request.json(); }
   catch { throw new HttpError(400, 'Dữ liệu không hợp lệ.'); }
-  if (!input || typeof input !== 'object') throw new HttpError(400, 'Dữ liệu không hợp lệ.');
-  const data = /** @type {{ name?: unknown, parent?: unknown }} */ (input);
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new HttpError(400, 'Dữ liệu không hợp lệ.');
+  }
+  return /** @type {Record<string, unknown>} */ (input);
+}
+
+/** @param {Env} env @param {Request} request */
+async function makeFolder(env, request) {
+  const data = await readObject(request);
   const name = nameOf(data.name);
   const parent = parentOf(data.parent);
   const id = crypto.randomUUID();
@@ -78,6 +86,31 @@ async function makeFolder(env, request) {
     throw error;
   }
   return reply({ id }, 201);
+}
+
+/** @param {Env} env @param {Request} request @param {string} id */
+async function editFile(env, request, id) {
+  const data = await readObject(request);
+  const rename = Object.hasOwn(data, 'name');
+  const move = Object.hasOwn(data, 'parent');
+  if (!rename && !move) throw new HttpError(400, 'Thiếu tên mới hoặc thư mục đích.');
+  const name = rename ? nameOf(data.name) : null;
+  const parent = move ? parentOf(data.parent) : null;
+  if (move && data.parent !== null && !parent) throw new HttpError(400, 'Thư mục không hợp lệ.');
+
+  const file = await env.DB.prepare(`UPDATE entries SET
+      name = coalesce(?, name),
+      search_name = coalesce(?, search_name),
+      parent_id = CASE WHEN ? THEN ? ELSE parent_id END
+    WHERE id = ? AND kind = 'file' AND status = 'ready'
+      AND (? IS NULL OR EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder'))
+    RETURNING id`).bind(name, name === null ? null : searchable(name), move, parent, id, parent, parent).first();
+  if (!file) {
+    const exists = parent && await env.DB.prepare("SELECT id FROM entries WHERE id = ? AND kind = 'file' AND status = 'ready'")
+      .bind(id).first();
+    throw new HttpError(404, exists ? 'Không tìm thấy thư mục đích.' : 'Không tìm thấy tệp.');
+  }
+  return reply({ id });
 }
 
 /** @param {Env} env @param {Request} request @param {URL} url */
@@ -194,6 +227,7 @@ export async function handle(request, env, googleFetch = fetch) {
     const id = url.pathname.match(/^\/api\/files\/([^/]+)$/)?.[1];
     if (id && idPattern.test(id)) {
       if (method === 'GET') return await download(env, id, url);
+      if (method === 'PATCH') return await editFile(env, request, id);
       if (method === 'DELETE') {
         const row = await env.DB.prepare(`UPDATE entries SET status = 'deleting'
           WHERE id = ? AND kind = 'file' AND status IN ('ready', 'deleting') RETURNING id`).bind(id).first();

@@ -113,6 +113,32 @@
     <div class="preview-header"><h2 id="preview-title"></h2><button class="icon-button" id="close-preview" type="button" aria-label="Đóng ảnh xem trước"></button></div>
     <div class="preview-body"><img id="preview-image" alt=""><p id="preview-error" hidden>Không thể xem ảnh này.</p></div>
   </dialog>
+  <dialog id="rename-dialog" aria-labelledby="rename-title">
+    <form id="rename-form">
+      <h2 id="rename-title">Đổi tên tệp</h2>
+      <label for="rename-name">Tên mới</label>
+      <input id="rename-name" type="text" maxlength="255" required autofocus>
+      <p class="feedback" id="rename-error" role="status"></p>
+      <div class="actions">
+        <button class="button secondary" id="cancel-rename" type="button">Hủy</button>
+        <button class="button primary" id="confirm-rename" type="submit">Lưu tên</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="move-dialog" aria-labelledby="move-title">
+    <form id="move-form">
+      <h2 id="move-title">Di chuyển tệp</h2>
+      <p id="move-name" class="move-name"></p>
+      <nav class="crumbs" id="move-trail" aria-label="Đường dẫn thư mục đích"></nav>
+      <div class="move-folders" id="move-folders" aria-label="Thư mục con"></div>
+      <button class="button secondary" id="move-more" type="button" hidden>Xem thêm thư mục</button>
+      <p class="feedback" id="move-error" role="status"></p>
+      <div class="actions">
+        <button class="button secondary" id="cancel-move" type="button">Hủy</button>
+        <button class="button primary" id="confirm-move" type="submit" disabled>Di chuyển đến đây</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="delete-dialog">
     <form id="delete-form">
       <h2>Xóa tệp?</h2>

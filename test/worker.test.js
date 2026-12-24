@@ -160,3 +160,56 @@ test('manages files in nested folders and protects upload, edit, download, and d
   assert.equal((await request('/auth/logout', { method: 'POST', cookie })).status, 200);
   assert.equal((await request('/api/entries', { cookie })).status, 401);
 });
+
+test('renames and moves folders without detaching children or allowing concurrent cycles', async () => {
+  const session = await authenticate('ok');
+  const cookie = session.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  const json = (path, method, data, options = {}) => request(path, {
+    method, cookie, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), ...options
+  });
+  const create = async (name, parent = null) => {
+    const response = await json('/api/folders', 'POST', { name, parent });
+    assert.equal(response.status, 201, await response.clone().text());
+    return (await response.json()).id;
+  };
+  const edit = (id, changes, options) => json('/api/folders/' + id, 'PATCH', changes, options);
+  const source = await create('Nguồn');
+  const child = await create('Bên trong', source);
+  const grandchild = await create('Sâu hơn', child);
+  const destination = await create('Đích');
+  await create('Trùng', destination);
+  await create('Tên gốc trùng');
+
+  const bytes = new Uint8Array([1, 2, 3]);
+  const upload = await request('/api/files?' + new URLSearchParams({ name: 'Giữ nguyên.bin', parent: grandchild }), {
+    method: 'POST', cookie, headers: { 'Content-Length': '3' }, body: bytes
+  });
+  assert.equal(upload.status, 201);
+  const fileId = (await upload.json()).id;
+  assert.equal((await edit(source, { name: 'Đổi' }, { cookie: undefined })).status, 401);
+  assert.equal((await edit(source, { name: 'Đổi' }, { sameOrigin: false })).status, 403);
+  assert.equal((await edit(source, { name: null })).status, 400);
+  assert.equal((await edit(source, { parent: '' })).status, 400);
+  assert.equal((await edit(source, { parent: fileId })).status, 404);
+  assert.equal((await edit(fileId, { name: 'Đổi từ endpoint thư mục' })).status, 404);
+  assert.equal((await edit(source, { parent: source })).status, 409);
+  assert.equal((await edit(source, { parent: grandchild })).status, 409);
+  assert.equal((await edit(source, { name: 'Tên gốc trùng' })).status, 409);
+  assert.equal((await edit(source, { name: 'Trùng', parent: destination })).status, 409);
+
+  const change = await edit(source, { name: 'Đã sắp xếp', parent: destination });
+  assert.equal(change.status, 200, await change.clone().text());
+  const search = await request('/api/entries?q=da+sap+xep', { cookie }).then(response => response.json());
+  assert.equal(search.entries[0].id, source);
+  assert.equal(search.entries[0].parent_id, destination);
+  const nested = await request('/api/entries?parent=' + grandchild, { cookie }).then(response => response.json());
+  assert.deepEqual(nested.trail.map(folder => folder.name), ['Đích', 'Đã sắp xếp', 'Bên trong', 'Sâu hơn']);
+  assert.equal(nested.entries[0].id, fileId);
+  const download = await request('/api/files/' + fileId, { cookie });
+  assert.deepEqual(new Uint8Array(await download.arrayBuffer()), bytes);
+  assert.equal((await request('/api/storage', { cookie }).then(response => response.json())).bytes, 3);
+  assert.equal((await edit(source, { parent: null })).status, 200);
+
+  const competing = await Promise.all([edit(source, { parent: destination }), edit(destination, { parent: source })]);
+  assert.deepEqual(competing.map(response => response.status).sort(), [200, 409]);
+});

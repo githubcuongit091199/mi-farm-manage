@@ -121,7 +121,7 @@ dialog .actions { justify-content: end; margin-top: 19px; }
 .move-folders p { margin: 0; padding: 12px; color: var(--muted); }
 .move-folder { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 11px; border: 0; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; }
 .move-folder + .move-folder { border-top: 1px solid var(--line); }
-.move-folder:hover, .move-folder:focus-visible { background: var(--active); }
+.move-folder:enabled:hover, .move-folder:focus-visible { background: var(--active); }
 #move-more { margin-top: 8px; }
 #preview-dialog { width: min(90vw, 1000px); }
 .preview-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

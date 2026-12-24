@@ -133,16 +133,14 @@ function renderRow(entry, searching) {
   content.append(badge, text);
   lead.append(content);
   const actions = element('td');
-  if (!folder) {
-    const buttons = element('div', 'row-actions');
-    buttons.append(
-      action('download', 'Tải xuống ' + entry.name, path),
-      action('edit', 'Đổi tên ' + entry.name, null, () => promptRename(entry)),
-      action('move', 'Di chuyển ' + entry.name, null, () => promptMove(entry)),
-      action('trash', 'Xóa ' + entry.name, null, () => promptDelete(entry))
-    );
-    actions.append(buttons);
-  }
+  const buttons = element('div', 'row-actions');
+  if (!folder) buttons.append(action('download', 'Tải xuống ' + entry.name, path));
+  buttons.append(
+    action('edit', 'Đổi tên ' + entry.name, null, () => promptRename(entry)),
+    action('move', 'Di chuyển ' + entry.name, null, () => promptMove(entry))
+  );
+  if (!folder) buttons.append(action('trash', 'Xóa ' + entry.name, null, () => promptDelete(entry)));
+  actions.append(buttons);
   row.append(lead, element('td', 'meta', date.format(entry.created_at)), element('td', 'meta', fileSize(entry.size)), actions);
   return row;
 }
@@ -254,8 +252,13 @@ function promptDelete(entry) {
   $('delete-dialog').showModal();
 }
 
-function updateFile(entry, changes) {
-  return api('/api/files/' + encodeURIComponent(entry.id), {
+function entryLabel(entry) {
+  return entry.kind === 'folder' ? 'thư mục' : 'tệp';
+}
+
+function updateEntry(entry, changes) {
+  const collection = entry.kind === 'folder' ? 'folders' : 'files';
+  return api('/api/' + collection + '/' + encodeURIComponent(entry.id), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(changes)
@@ -264,6 +267,7 @@ function updateFile(entry, changes) {
 
 function promptRename(entry) {
   state.pendingRename = entry;
+  $('rename-title').textContent = 'Đổi tên ' + entryLabel(entry);
   $('rename-name').value = entry.name;
   $('rename-error').textContent = '';
   $('rename-dialog').showModal();
@@ -272,6 +276,7 @@ function promptRename(entry) {
 
 function promptMove(entry) {
   state.move = { entry, parent: null, request: null, saving: false };
+  $('move-title').textContent = 'Di chuyển ' + entryLabel(entry);
   $('move-name').textContent = entry.name;
   $('move-trail').replaceChildren();
   $('move-dialog').showModal();
@@ -303,6 +308,10 @@ async function loadMoveFolder(parent, offset = 0) {
       const label = element('span', '', folder.name);
       button.innerHTML = icon('folder');
       button.append(label);
+      if (folder.id === picker.entry.id) {
+        button.disabled = true;
+        button.title = 'Thư mục đang được di chuyển';
+      }
       return button;
     });
     list.append(...folders);
@@ -312,7 +321,9 @@ async function loadMoveFolder(parent, offset = 0) {
       more.onclick = () => loadMoveFolder(parent, next);
       more.hidden = false;
     }
-    $('confirm-move').disabled = parent === (picker.entry.parent_id ?? null);
+    const insideSource = trail.some(folder => folder.id === picker.entry.id);
+    if (insideSource) $('move-error').textContent = 'Không thể chuyển thư mục vào chính nó hoặc thư mục con.';
+    $('confirm-move').disabled = insideSource || parent === (picker.entry.parent_id ?? null);
     if (offset) folders[0]?.focus();
     else $('move-trail').querySelector('[aria-current="page"]')?.focus();
   } catch (error) {
@@ -399,9 +410,9 @@ $('rename-form').onsubmit = async event => {
   $('cancel-rename').disabled = true;
   $('rename-error').textContent = '';
   try {
-    await updateFile(entry, { name: $('rename-name').value });
+    await updateEntry(entry, { name: $('rename-name').value });
     $('rename-dialog').close();
-    $('status').textContent = 'Đã đổi tên tệp.';
+    $('status').textContent = `Đã đổi tên ${entryLabel(entry)}.`;
     await refresh();
   } catch (error) {
     $('rename-error').textContent = error.message;
@@ -427,9 +438,9 @@ $('move-form').onsubmit = async event => {
   $('cancel-move').disabled = true;
   $('move-error').textContent = '';
   try {
-    await updateFile(picker.entry, { parent: picker.parent });
+    await updateEntry(picker.entry, { parent: picker.parent });
     $('move-dialog').close();
-    $('status').textContent = 'Đã di chuyển tệp.';
+    $('status').textContent = `Đã di chuyển ${entryLabel(picker.entry)}.`;
     await refresh();
   } catch (error) {
     $('move-error').textContent = error.message;

@@ -88,8 +88,8 @@ async function makeFolder(env, request) {
   return reply({ id }, 201);
 }
 
-/** @param {Env} env @param {Request} request @param {string} id */
-async function editFile(env, request, id) {
+/** @param {Env} env @param {Request} request @param {string} id @param {'folder'|'file'} kind */
+async function editEntry(env, request, id, kind) {
   const data = await readObject(request);
   const rename = Object.hasOwn(data, 'name');
   const move = Object.hasOwn(data, 'parent');
@@ -98,19 +98,40 @@ async function editFile(env, request, id) {
   const parent = move ? parentOf(data.parent) : null;
   if (move && data.parent !== null && !parent) throw new HttpError(400, 'Thư mục không hợp lệ.');
 
-  const file = await env.DB.prepare(`UPDATE entries SET
-      name = coalesce(?, name),
-      search_name = coalesce(?, search_name),
-      parent_id = CASE WHEN ? THEN ? ELSE parent_id END
-    WHERE id = ? AND kind = 'file' AND status = 'ready'
-      AND (? IS NULL OR EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder'))
-    RETURNING id`).bind(name, name === null ? null : searchable(name), move, parent, id, parent, parent).first();
-  if (!file) {
-    const exists = parent && await env.DB.prepare("SELECT id FROM entries WHERE id = ? AND kind = 'file' AND status = 'ready'")
-      .bind(id).first();
-    throw new HttpError(404, exists ? 'Không tìm thấy thư mục đích.' : 'Không tìm thấy tệp.');
+  try {
+    const updated = await env.DB.prepare(`WITH RECURSIVE parent_chain(id) AS (
+        SELECT id FROM entries WHERE id = ? AND kind = 'folder'
+        UNION SELECT e.parent_id FROM entries e JOIN parent_chain p ON e.id = p.id
+          WHERE e.parent_id IS NOT NULL
+      )
+      UPDATE entries SET
+        name = coalesce(?, name),
+        search_name = coalesce(?, search_name),
+        parent_id = CASE WHEN ? THEN ? ELSE parent_id END
+      WHERE id = ? AND kind = ? AND status = 'ready'
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder'))
+        AND id NOT IN (SELECT id FROM parent_chain)
+      RETURNING id`).bind(kind === 'folder' ? parent : null, name, name === null ? null : searchable(name),
+        move, parent, id, kind, parent, parent).first();
+    if (updated) return reply({ id });
+  } catch (error) {
+    if (kind === 'folder' && String(error).includes('folders_unique_name')) {
+      throw new HttpError(409, 'Tên thư mục đã tồn tại ở vị trí đích.');
+    }
+    throw error;
   }
-  return reply({ id });
+
+  if (parent) {
+    const status = await env.DB.prepare(`SELECT
+      EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = ? AND status = 'ready') AS source_exists,
+      EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder') AS target_exists`)
+      .bind(id, kind, parent).first();
+    if (status?.source_exists) {
+      if (!status.target_exists) throw new HttpError(404, 'Không tìm thấy thư mục đích.');
+      if (kind === 'folder') throw new HttpError(409, 'Không thể chuyển thư mục vào chính nó hoặc thư mục con.');
+    }
+  }
+  throw new HttpError(404, kind === 'folder' ? 'Không tìm thấy thư mục.' : 'Không tìm thấy tệp.');
 }
 
 /** @param {Env} env @param {Request} request @param {URL} url */
@@ -219,6 +240,10 @@ export async function handle(request, env, googleFetch = fetch) {
 
     if (method === 'GET' && url.pathname === '/api/entries') return await list(env, url);
     if (method === 'POST' && url.pathname === '/api/folders') return await makeFolder(env, request);
+    const folderId = url.pathname.match(/^\/api\/folders\/([^/]+)$/)?.[1];
+    if (method === 'PATCH' && folderId && idPattern.test(folderId)) {
+      return await editEntry(env, request, folderId, 'folder');
+    }
     if (method === 'POST' && url.pathname === '/api/files') return await upload(env, request, url);
     if (method === 'GET' && url.pathname === '/api/storage') {
       const bytes = await env.DB.prepare('SELECT bytes FROM storage_usage WHERE id = 1').first('bytes');
@@ -227,7 +252,7 @@ export async function handle(request, env, googleFetch = fetch) {
     const id = url.pathname.match(/^\/api\/files\/([^/]+)$/)?.[1];
     if (id && idPattern.test(id)) {
       if (method === 'GET') return await download(env, id, url);
-      if (method === 'PATCH') return await editFile(env, request, id);
+      if (method === 'PATCH') return await editEntry(env, request, id, 'file');
       if (method === 'DELETE') {
         const row = await env.DB.prepare(`UPDATE entries SET status = 'deleting'
           WHERE id = ? AND kind = 'file' AND status IN ('ready', 'deleting') RETURNING id`).bind(id).first();

@@ -140,11 +140,26 @@ tbody tr:hover { background: #f8fbf7; }
 .pager { display: flex; justify-content: end; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 10px 16px; font-size: 13px; }
 #status, #library-list-status { width: fit-content; padding: 6px 10px; border-radius: 7px; background: var(--paper); }
 #status { margin-top: 14px; color: var(--ink); }
-.settings-panel { margin-top: 20px; max-width: 720px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); overflow: hidden; }
-.settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
-.settings-tabs button { border: 0; border-radius: 7px; padding: 9px 12px; background: transparent; color: var(--ink); }
-.settings-tabs button:hover, .settings-tabs [aria-selected="true"] { background: var(--active); color: var(--green); }
-.settings-content { padding: clamp(14px, 3vw, 24px); }
+.settings-panel { margin-top: 20px; max-width: 720px; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.settings-tabs button {
+  border: 1px solid #ffffff33;
+  border-radius: 9px;
+  padding: 9px 13px;
+  background: #172c27c7;
+  color: #f5fcf8;
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px #ffffff16, 0 4px 10px #10271f40;
+}
+.settings-tabs button:hover { background: #214a3ee0; }
+.settings-tabs button[aria-selected="true"] {
+  border-color: #a5e7cccc;
+  background: #287157e8;
+  color: #fff;
+  box-shadow: inset 0 1px #ffffff30, 0 6px 14px #10271f50;
+}
+.settings-tabs button:focus-visible { outline-color: #a5e7cc; }
+.settings-content { padding: clamp(14px, 3vw, 24px); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .settings-content label { display: block; font-weight: 650; }
 .settings-email { margin: 4px 0 15px; overflow-wrap: anywhere; }
 .settings-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }

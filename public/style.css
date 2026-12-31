@@ -57,8 +57,16 @@ svg { flex: none; vertical-align: middle; }
 .art-folder span { position: absolute; width: 16%; height: 5px; left: 10%; bottom: 21%; border-radius: 4px; background: #467551; opacity: .5; }
 .art-lock { position: absolute; z-index: 3; right: -9%; bottom: -10%; width: 64px; aspect-ratio: 1; display: grid; place-items: center; color: #305a40; background: #f3f8e9; border-radius: 20px; transform: rotate(8deg); box-shadow: 0 8px 15px #123b2850; }
 
-.workspace { display: grid; grid-template-columns: minmax(215px, 246px) minmax(0, 1fr); min-height: 100dvh; }
-.side { background: #fcfdfb; border-right: 1px solid var(--line); min-height: 100dvh; display: flex; flex-direction: column; padding: 25px 18px 18px; position: sticky; top: 0; height: 100dvh; }
+.workspace { display: grid; grid-template-columns: minmax(215px, 246px) minmax(0, 1fr); min-height: 100dvh; isolation: isolate; }
+.workspace::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, #081c16bf, #081c1652 55%, #081c1640),
+    url('/api/workspace-background') center 58% / cover no-repeat #315b51;
+}
+.side { background: #fcfdfbf5; border-right: 1px solid var(--line); min-height: 100dvh; display: flex; flex-direction: column; padding: 25px 18px 18px; position: sticky; top: 0; height: 100dvh; }
 .side .brand { padding: 0 8px; margin-bottom: 30px; }
 .brand-home { width: fit-content; background: transparent; color: var(--ink); border: 0; border-radius: 9px; }
 #library-nav { display: grid; gap: 3px; overflow: auto; }
@@ -97,7 +105,8 @@ progress::-moz-progress-bar { background: var(--green); }
 .crumbs button, .entry-name, .parent-link { border: 0; background: transparent; text-align: left; padding: 0; color: inherit; }
 .crumbs button:hover, .entry-name:hover, .parent-link:hover { text-decoration: underline; }
 .main h1 { font-size: clamp(30px, 4vw, 41px); line-height: 1.17; font-weight: 750; letter-spacing: -.055em; overflow-wrap: anywhere; }
-.subheading { color: var(--muted); margin-top: 7px; }
+.main h1, #trail, .subheading { color: #fff; text-shadow: 0 1px 4px #13261e; }
+.subheading { margin-top: 7px; }
 .file-panel { margin-top: 23px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .table-wrap { overflow: auto; }
 table { border-collapse: collapse; width: 100%; text-align: left; }
@@ -121,7 +130,8 @@ tbody tr:hover { background: #f8fbf7; }
 .empty h2 { font-size: 19px; }
 .empty p { color: var(--muted); }
 .pager { display: flex; justify-content: end; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 10px 16px; font-size: 13px; }
-#status { margin-top: 14px; color: var(--muted); }
+#status, #library-list-status { width: fit-content; padding: 6px 10px; border-radius: 7px; background: var(--paper); }
+#status { margin-top: 14px; color: var(--ink); }
 dialog { border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(420px, 92vw); box-shadow: 0 16px 60px #142d2450; color: var(--ink); }
 dialog::backdrop { background: #17271f70; }
 dialog h2 { font-size: 20px; overflow-wrap: anywhere; }
@@ -143,6 +153,7 @@ dialog .actions { justify-content: end; margin-top: 19px; }
 .preview-body img { max-width: 100%; max-height: 73vh; object-fit: contain; }
 
 @media (max-width: 800px) {
+  .workspace::before { background-position: 45% 58%; }
   .login-layout { grid-template-columns: 1fr .75fr; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; min-height: 0; padding: 11px 16px; border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }

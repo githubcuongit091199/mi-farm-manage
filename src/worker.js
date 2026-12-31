@@ -9,6 +9,7 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const maxUpload = 95_000_000;
 const capacity = 9_000_000_000;
 const pageSize = 60;
+const backgroundKey = 'settings/workspace-background.webp';
 const defaultLibrary = { id: null, name: 'Tệp của tôi' };
 const safeImages = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
 
@@ -311,6 +312,18 @@ export async function handle(request, env, googleFetch = fetch) {
     }
     if (method === 'POST' && url.pathname === '/auth/logout') return await logout(request, env);
     if (!session) throw new HttpError(401, 'Vui lòng đăng nhập bằng tài khoản Google được cấp quyền.');
+
+    if (method === 'GET' && url.pathname === '/api/workspace-background') {
+      const background = await env.FILES.get(backgroundKey);
+      if (!background) throw new HttpError(404, 'Không tìm thấy ảnh nền.');
+      return new Response(background.body, { headers: {
+        'Content-Type': 'image/webp',
+        'Content-Length': String(background.size),
+        'Cache-Control': 'private, no-store',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff'
+      } });
+    }
 
     if (method === 'GET' && url.pathname === '/api/entries') return await list(env, url);
     if (url.pathname === '/api/libraries') {

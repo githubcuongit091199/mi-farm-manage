@@ -77,6 +77,22 @@ test('requires a valid Google callback and a verified allowlisted email', async 
   }
 });
 
+test('serves the workspace background only to signed-in users', async () => {
+  const path = '/api/workspace-background';
+  const bucket = await worker.getR2Bucket('FILES');
+  const session = await authenticate('ok');
+  const cookie = session.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  assert.equal((await request(path, { cookie })).status, 404);
+  const bytes = new Uint8Array([82, 73, 70, 70]);
+  await bucket.put('settings/workspace-background.webp', bytes);
+  assert.equal((await request(path)).status, 401);
+  const response = await request(path, { cookie });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Content-Type'), 'image/webp');
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+});
+
 test('manages files in nested folders and protects upload, edit, download, and deletion', async () => {
   const loggedIn = await authenticate('ok');
   assert.equal(loggedIn.headers.get('Location'), '/');

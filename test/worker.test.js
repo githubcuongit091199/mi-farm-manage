@@ -25,7 +25,7 @@ const worker = new Miniflare(convertV4MiniflareOptions({
       }
       export default { fetch: (request, env) => handle(request, env, google) };
     ` },
-    ...['worker.js', 'auth.js', 'http.js'].map(name => ({ type: 'ESModule', path: 'src/' + name }))
+    ...['worker.js', 'auth.js', 'http.js', 'settings.js'].map(name => ({ type: 'ESModule', path: 'src/' + name }))
   ],
   compatibilityDate: '2025-12-24',
   bindings: { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test' },
@@ -91,6 +91,53 @@ test('serves the workspace background only to signed-in users', async () => {
   assert.equal(response.headers.get('Content-Type'), 'image/webp');
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+});
+
+test('lets only the owner change login access, photo and color', async () => {
+  const login = await authenticate('ok');
+  assert.equal(login.headers.get('Location'), '/');
+  const authCookie = response => response.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  const cookie = authCookie(login);
+  const access = '/api/settings/access';
+  const theme = '/api/settings/appearance';
+  const photo = '/api/settings/background';
+  const memberEmail = 'not-allowed@example.com';
+  const json = (path, method, data, auth = cookie) => request(path, {
+    method, cookie: auth, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+  });
+  const storedTheme = () => request('/api/session', { cookie }).then(r => r.json()).then(data => data.appearance);
+  assert.equal((await request(access)).status, 401);
+  assert.deepEqual(await storedTheme(), { color: '#315b51', showPhoto: true });
+  assert.equal((await json(access, 'POST', null)).status, 400);
+  assert.equal((await json(access, 'POST', { email: 'invalid' })).status, 400);
+  assert.equal((await json(access, 'DELETE', { email: owner })).status, 409);
+  const added = await json(access, 'POST', { email: ' NOT-ALLOWED@EXAMPLE.COM ' });
+  assert.deepEqual(await added.json(), { owner, emails: [memberEmail] });
+  const member = await authenticate('other');
+  assert.equal(member.headers.get('Location'), '/');
+  const memberCookie = authCookie(member);
+  assert.equal((await request(access, { cookie: memberCookie })).status, 403);
+  assert.equal((await json(theme, 'PATCH', { color: '#fffaaa', showPhoto: false }, memberCookie)).status, 403);
+  assert.equal((await request(photo, { method: 'PUT', cookie: memberCookie })).status, 403);
+  assert.equal((await json(theme, 'PATCH', { color: null, showPhoto: true })).status, 400);
+  assert.equal((await json(theme, 'PATCH', { color: '#D8E9E6' })).status, 400);
+  assert.equal((await json(theme, 'PATCH', { color: '#D8E9E6', showPhoto: false })).status, 200);
+  assert.deepEqual(await storedTheme(), { color: '#d8e9e6', showPhoto: false });
+
+  assert.equal((await request(photo, { method: 'PUT', cookie })).status, 400);
+  const rejected = await request(photo, { method: 'PUT', cookie, body: '<svg/>', headers: { 'Content-Length': '6' } });
+  assert.equal(rejected.status, 400);
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  assert.equal((await request(photo, { method: 'PUT', cookie, body: jpeg, headers: { 'Content-Length': '4' } })).status, 200);
+  const background = await request('/api/workspace-background', { cookie: memberCookie });
+  assert.equal(background.headers.get('Content-Type'), 'image/jpeg');
+  assert.deepEqual(new Uint8Array(await background.arrayBuffer()), jpeg);
+
+  const removed = await json(access, 'DELETE', { email: memberEmail });
+  assert.deepEqual(await removed.json(), { owner, emails: [] });
+  assert.equal((await request('/api/entries', { cookie: memberCookie })).status, 401);
+  assert.equal((await authenticate('other')).headers.get('Location'), '/?auth=denied');
+  assert.equal((await request('/api/session', { cookie }).then(r => r.json())).admin, true);
 });
 
 test('manages files in nested folders and protects upload, edit, download, and deletion', async () => {

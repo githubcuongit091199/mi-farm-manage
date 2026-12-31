@@ -14,3 +14,14 @@ export function reply(data, status = 200) {
     'Cross-Origin-Resource-Policy': 'same-origin'
   } });
 }
+
+/** @param {Request} request */
+export async function readObject(request) {
+  let input;
+  try { input = await request.json(); }
+  catch { throw new HttpError(400, 'Dữ liệu không hợp lệ.'); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new HttpError(400, 'Dữ liệu không hợp lệ.');
+  }
+  return /** @type {Record<string, unknown>} */ (input);
+}

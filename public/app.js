@@ -1,3 +1,5 @@
+import { initSettings } from './settings.js';
+
 const $ = id => document.getElementById(id);
 const paths = {
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -9,6 +11,7 @@ const paths = {
   image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 4-4 3 3 4-5 5 5"/>',
   file: '<path d="M6 3h7l5 5v13H6zM13 3v6h5m-9 4h6m-6 4h6"/>',
   logout: '<path d="M10 4H5v16h5m0-8h11m-4-4 4 4-4 4"/>',
+  settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="white"/><circle cx="15" cy="17" r="2" fill="white"/>',
   trash: '<path d="M4 6h16M9 6V4h6v2m3 0-1 14H7L6 6m4 4v6m4-6v6"/>',
   edit: '<path d="m14 6 4 4M4 20l4-.8L20 7a2.8 2.8 0 0 0-4-4L4.8 15z"/>',
   move: '<path d="M21 8V7a2 2 0 0 0-2-2h-7L10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2M9 13h12m-4-4 4 4-4 4"/>',
@@ -202,6 +205,8 @@ async function refresh() {
 }
 
 function navigate(parent) {
+  $('settings-view').hidden = true;
+  $('settings-button').removeAttribute('aria-current');
   $('home-view').hidden = true;
   $('library-view').hidden = false;
   $('home').removeAttribute('aria-current');
@@ -254,6 +259,8 @@ async function showHome() {
   clearTimeout(state.timer);
   state.request?.abort();
   $('library-view').hidden = true;
+  $('settings-view').hidden = true;
+  $('settings-button').removeAttribute('aria-current');
   $('home-view').hidden = false;
   $('home').setAttribute('aria-current', 'page');
   selectLibrary();
@@ -419,7 +426,8 @@ $('new-library').insertAdjacentHTML('afterbegin', icon('add'));
 $('new-folder').insertAdjacentHTML('afterbegin', icon('add'));
 $('upload').insertAdjacentHTML('afterbegin', icon('upload'));
 $('search-icon').innerHTML = icon('search');
-$('logout').innerHTML = icon('logout');
+$('settings-button').innerHTML = icon('settings');
+$('logout').insertAdjacentHTML('afterbegin', icon('logout'));
 $('close-preview').innerHTML = icon('close');
 $('empty-icon').innerHTML = icon('folder', 27);
 
@@ -599,18 +607,28 @@ $('delete-form').onsubmit = async event => {
     $('cancel-delete').disabled = false;
   }
 };
-$('logout').onclick = async () => {
-  try {
+const setSettingsSession = initSettings({
+  api,
+  open: () => {
+    clearTimeout(state.timer);
+    state.request?.abort();
+    $('home-view').hidden = true;
+    $('library-view').hidden = true;
+    $('home').removeAttribute('aria-current');
+    selectLibrary();
+    $('settings-view').hidden = false;
+    $('settings-button').setAttribute('aria-current', 'page');
+  },
+  logout: async () => {
     await api('/auth/logout', { method: 'POST' });
     location.replace('/');
-  } catch (error) {
-    $('status').textContent = error.message;
   }
-};
+});
 
 async function start() {
   try {
-    const { email, configured } = await api('/api/session');
+    const session = await api('/api/session');
+    const { email, configured } = session;
     const auth = new URLSearchParams(location.search).get('auth');
     if (auth) history.replaceState(null, '', location.pathname);
     if (!email) {
@@ -627,6 +645,7 @@ async function start() {
     $('email').textContent = email;
     $('email').title = email;
     $('avatar').textContent = email.charAt(0).toUpperCase();
+    setSettingsSession(session);
     renderLibraries();
     await Promise.all([showHome(), refreshStorage()]);
   } catch {

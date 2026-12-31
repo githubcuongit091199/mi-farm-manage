@@ -1,5 +1,6 @@
 import { currentSession, login, callback, logout } from './auth.js';
-import { HttpError, reply } from './http.js';
+import { HttpError, readObject, reply } from './http.js';
+import { appearance, changeLoginAccess, getBackground, loginAccess, saveAppearance, saveBackground } from './settings.js';
 
 /** @typedef {{ DB: D1Database, FILES: R2Bucket, ALLOWED_EMAILS?: string, GOOGLE_CLIENT_ID?: string, GOOGLE_CLIENT_SECRET?: string }} Env */
 /** @typedef {{ id: string, parent_id: string|null, kind: 'folder'|'file', name: string, created_at: number, size: number|null, mime: string|null, status: 'pending'|'ready'|'deleting' }} Entry */
@@ -9,7 +10,6 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const maxUpload = 95_000_000;
 const capacity = 9_000_000_000;
 const pageSize = 60;
-const backgroundKey = 'settings/workspace-background.webp';
 const defaultLibrary = { id: null, name: 'Tệp của tôi' };
 const safeImages = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
 
@@ -116,17 +116,6 @@ async function deleteLibrary(env, id) {
   }
   if (files.meta.changes) await purgeDeletedFiles(env).catch(error => console.error('Storage cleanup', error));
   return reply({ ok: true });
-}
-
-/** @param {Request} request */
-async function readObject(request) {
-  let input;
-  try { input = await request.json(); }
-  catch { throw new HttpError(400, 'Dữ liệu không hợp lệ.'); }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new HttpError(400, 'Dữ liệu không hợp lệ.');
-  }
-  return /** @type {Record<string, unknown>} */ (input);
 }
 
 /** @param {Env} env @param {Request} request */
@@ -308,21 +297,24 @@ export async function handle(request, env, googleFetch = fetch) {
     }
     const session = await currentSession(request, env);
     if (method === 'GET' && url.pathname === '/api/session') {
-      return reply({ email: session?.email ?? null, configured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) });
+      return reply({
+        email: session?.email ?? null, admin: session?.admin ?? false,
+        appearance: session ? await appearance(env) : null,
+        configured: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)
+      });
     }
     if (method === 'POST' && url.pathname === '/auth/logout') return await logout(request, env);
     if (!session) throw new HttpError(401, 'Vui lòng đăng nhập bằng tài khoản Google được cấp quyền.');
 
-    if (method === 'GET' && url.pathname === '/api/workspace-background') {
-      const background = await env.FILES.get(backgroundKey);
-      if (!background) throw new HttpError(404, 'Không tìm thấy ảnh nền.');
-      return new Response(background.body, { headers: {
-        'Content-Type': 'image/webp',
-        'Content-Length': String(background.size),
-        'Cache-Control': 'private, no-store',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-        'X-Content-Type-Options': 'nosniff'
-      } });
+    if (method === 'GET' && url.pathname === '/api/workspace-background') return await getBackground(env);
+    if (url.pathname.startsWith('/api/settings/')) {
+      if (!session.admin) throw new HttpError(403, 'Cài đặt này chỉ dành cho tài khoản quản trị.');
+      if (url.pathname === '/api/settings/access') {
+        if (method === 'GET') return await loginAccess(env);
+        if (method === 'POST' || method === 'DELETE') return await changeLoginAccess(env, request, method === 'POST');
+      }
+      if (method === 'PATCH' && url.pathname === '/api/settings/appearance') return await saveAppearance(env, request);
+      if (method === 'PUT' && url.pathname === '/api/settings/background') return await saveBackground(env, request);
     }
 
     if (method === 'GET' && url.pathname === '/api/entries') return await list(env, url);

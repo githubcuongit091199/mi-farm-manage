@@ -54,7 +54,7 @@
         <div class="account">
           <span id="avatar" aria-hidden="true"></span>
           <div><span class="account-title">Tài khoản Google</span><span id="email"></span></div>
-          <button type="button" id="logout" class="icon-button" aria-label="Đăng xuất" title="Đăng xuất"></button>
+          <button type="button" id="settings-button" class="icon-button" aria-label="Cài đặt" title="Cài đặt"></button>
         </div>
       </div>
     </aside>
@@ -66,6 +66,59 @@
         </header>
         <div class="library-grid" id="library-cards"></div>
         <p class="feedback" id="library-list-status" role="status"></p>
+      </section>
+      <section id="settings-view" aria-labelledby="settings-heading" hidden>
+        <h1 id="settings-heading" tabindex="-1">Cài đặt</h1>
+        <div class="settings-panel">
+          <div class="settings-tabs" role="tablist" aria-label="Cài đặt Kho Tệp">
+            <button id="tab-account" type="button" role="tab" aria-selected="true" aria-controls="settings-account">Tài khoản</button>
+            <button id="tab-access" type="button" role="tab" aria-selected="false" aria-controls="settings-access" tabindex="-1" hidden>Quyền đăng nhập</button>
+            <button id="tab-photo" type="button" role="tab" aria-selected="false" aria-controls="settings-photo" tabindex="-1" hidden>Ảnh nền</button>
+            <button id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="settings-color" tabindex="-1" hidden>Màu nền</button>
+          </div>
+          <section id="settings-account" class="settings-content" role="tabpanel" aria-labelledby="tab-account">
+            <p class="account-title">Tài khoản Google đang đăng nhập</p>
+            <p id="settings-email" class="settings-email"></p>
+            <button type="button" id="logout" class="button secondary">Đăng xuất</button>
+            <p id="logout-status" class="feedback" role="status"></p>
+          </section>
+          <section id="settings-access" class="settings-content" role="tabpanel" aria-labelledby="tab-access" hidden>
+            <form id="access-form">
+              <label for="access-email">Email Google được phép đăng nhập</label>
+              <div class="settings-fields">
+                <input id="access-email" type="email" maxlength="254" placeholder="ten@example.com" required>
+                <button type="submit" id="add-access" class="button primary">Thêm email</button>
+              </div>
+            </form>
+            <p id="access-status" class="settings-status" role="status"></p>
+            <ul id="access-list" class="access-list"></ul>
+          </section>
+          <section id="settings-photo" class="settings-content" role="tabpanel" aria-labelledby="tab-photo" hidden>
+            <img id="settings-preview" class="settings-preview" alt="Ảnh nền hiện tại" hidden>
+            <form id="photo-form">
+              <label for="background-file">Ảnh mới</label>
+              <div class="settings-fields">
+                <input id="background-file" type="file" accept="image/jpeg,image/png,image/webp" required>
+                <button type="submit" id="save-photo" class="button primary">Cập nhật ảnh</button>
+              </div>
+              <p class="settings-help">JPG, PNG hoặc WebP. Tối đa 5 MB.</p>
+              <p id="photo-status" class="settings-status" role="status"></p>
+            </form>
+          </section>
+          <section id="settings-color" class="settings-content" role="tabpanel" aria-labelledby="tab-color" hidden>
+            <form id="color-form">
+              <label for="background-color">Màu nền</label>
+              <div class="settings-fields color-fields">
+                <input id="background-color" type="color" value="#315b51">
+                <output id="color-code" for="background-color">#315b51</output>
+              </div>
+              <label class="photo-toggle"><input id="show-photo" type="checkbox" checked> Hiện ảnh nền</label>
+              <p class="settings-help">Màu sẽ phủ nhẹ lên ảnh khi bật ảnh nền.</p>
+              <button type="submit" id="save-color" class="button primary">Lưu màu nền</button>
+              <p id="color-status" class="settings-status" role="status"></p>
+            </form>
+          </section>
+        </div>
       </section>
       <div id="library-view" hidden>
       <header class="toolbar">

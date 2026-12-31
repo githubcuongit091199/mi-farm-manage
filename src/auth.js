@@ -1,15 +1,14 @@
 import { reply } from './http.js';
 
 /** @typedef {import('./worker.js').Env} Env */
-const defaultEmail = 'ng.qcuong091199@gmail.com';
+export const ownerEmail = 'ng.qcuong091199@gmail.com';
 const week = 7 * 86_400;
 const sessionKey = 'kho_session';
 const oauthKey = 'kho_oauth';
 
-/** @param {Env} env @param {string} email */
-function allowed(env, email) {
-  return (env.ALLOWED_EMAILS ?? defaultEmail).split(',')
-    .some(candidate => candidate.trim().toLowerCase() === email);
+/** @param {Env} env */
+export function configuredEmails(env) {
+  return (env.ALLOWED_EMAILS ?? '').split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
 }
 
 /** @param {Uint8Array} bytes */
@@ -98,17 +97,18 @@ export async function callback(request, env, googleFetch) {
     });
     const identity = /** @type {{email?: unknown, email_verified?: unknown}|null} */ (profile.ok ? await profile.json() : null);
     const email = typeof identity?.email === 'string' ? identity.email.trim().toLowerCase() : '';
-    if (!email || identity?.email_verified !== true || !allowed(env, email)) {
+    if (!email || identity?.email_verified !== true) {
       return redirect('/?auth=denied', [clear]);
     }
     const session = randomToken();
     const hash = hex(await digest(session));
-    const create = env.DB.prepare('INSERT INTO sessions (hash, email, expires_at) VALUES (?, ?, ?)')
-      .bind(hash, email, Date.now() + week * 1000);
+    const create = env.DB.prepare(`INSERT INTO sessions (hash, email, expires_at)
+      SELECT ?, ?, ? WHERE ? OR coalesce((SELECT allowed FROM login_access WHERE email = ?), ?)
+      RETURNING hash`).bind(hash, email, Date.now() + week * 1000, email === ownerEmail, email, configuredEmails(env).includes(email));
+    const created = await create.first();
+    if (!created) return redirect('/?auth=denied', [clear]);
     const previous = cookie(request, sessionKey);
-    const statements = [create];
-    if (previous) statements.push(env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(hex(await digest(previous))));
-    await env.DB.batch(statements);
+    if (previous) await env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(hex(await digest(previous))).run();
     return redirect('/', [clear, setCookie(request, sessionKey, session, week)]);
   } catch {
     return redirect('/?auth=retry', [clear]);
@@ -119,9 +119,13 @@ export async function callback(request, env, googleFetch) {
 export async function currentSession(request, env) {
   const token = cookie(request, sessionKey);
   if (!/^[0-9a-f]{64}$/.test(token)) return null;
-  const session = await env.DB.prepare('SELECT email FROM sessions WHERE hash = ? AND expires_at > ?')
-    .bind(hex(await digest(token)), Date.now()).first('email');
-  return typeof session === 'string' && allowed(env, session) ? { email: session } : null;
+  const session = await env.DB.prepare(`SELECT s.email, a.allowed FROM sessions s
+    LEFT JOIN login_access a ON a.email = s.email WHERE s.hash = ? AND s.expires_at > ?`)
+    .bind(hex(await digest(token)), Date.now()).first();
+  if (typeof session?.email !== 'string') return null;
+  const admin = session.email === ownerEmail;
+  const allowed = session.allowed === 1 || (session.allowed == null && configuredEmails(env).includes(session.email));
+  return admin || allowed ? { email: session.email, admin } : null;
 }
 
 /** @param {Request} request @param {Env} env */

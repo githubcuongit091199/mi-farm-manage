@@ -63,8 +63,15 @@ svg { flex: none; vertical-align: middle; }
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, #081c16bf, #081c1652 55%, #081c1640),
-    url('/api/workspace-background') center 58% / cover no-repeat #315b51;
+  background: var(--workspace-color, #315b51);
+}
+.workspace.has-photo::before {
+  background-image: linear-gradient(180deg, #081c16bf, transparent 55%),
+    linear-gradient(color-mix(in srgb, var(--workspace-color) 30%, transparent), color-mix(in srgb, var(--workspace-color) 20%, transparent)),
+    var(--workspace-photo, url('/api/workspace-background'));
+  background-position: center 58%;
+  background-size: cover;
+  background-repeat: no-repeat;
 }
 .side { background: #fcfdfbf5; border-right: 1px solid var(--line); min-height: 100dvh; display: flex; flex-direction: column; padding: 25px 18px 18px; position: sticky; top: 0; height: 100dvh; }
 .side .brand { padding: 0 8px; margin-bottom: 30px; }
@@ -105,7 +112,8 @@ progress::-moz-progress-bar { background: var(--green); }
 .crumbs button, .entry-name, .parent-link { border: 0; background: transparent; text-align: left; padding: 0; color: inherit; }
 .crumbs button:hover, .entry-name:hover, .parent-link:hover { text-decoration: underline; }
 .main h1 { font-size: clamp(30px, 4vw, 41px); line-height: 1.17; font-weight: 750; letter-spacing: -.055em; overflow-wrap: anywhere; }
-.main h1, #trail, .subheading { color: #fff; text-shadow: 0 1px 4px #13261e; }
+.main h1, #trail, .subheading { color: var(--workspace-text, #fff); }
+.workspace.has-photo .main h1, .workspace.has-photo #trail, .workspace.has-photo .subheading { text-shadow: 0 1px 4px #13261e; }
 .subheading { margin-top: 7px; }
 .file-panel { margin-top: 23px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
 .table-wrap { overflow: auto; }
@@ -132,6 +140,26 @@ tbody tr:hover { background: #f8fbf7; }
 .pager { display: flex; justify-content: end; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 10px 16px; font-size: 13px; }
 #status, #library-list-status { width: fit-content; padding: 6px 10px; border-radius: 7px; background: var(--paper); }
 #status { margin-top: 14px; color: var(--ink); }
+.settings-panel { margin-top: 20px; max-width: 720px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); overflow: hidden; }
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+.settings-tabs button { border: 0; border-radius: 7px; padding: 9px 12px; background: transparent; color: var(--ink); }
+.settings-tabs button:hover, .settings-tabs [aria-selected="true"] { background: var(--active); color: var(--green); }
+.settings-content { padding: clamp(14px, 3vw, 24px); }
+.settings-content label { display: block; font-weight: 650; }
+.settings-email { margin: 4px 0 15px; overflow-wrap: anywhere; }
+.settings-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.settings-fields input { min-width: 0; max-width: 100%; font: inherit; }
+.settings-fields input[type="email"] { flex: 1 1 220px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; }
+.settings-status, .settings-help { color: var(--muted); margin-top: 8px; font-size: 14px; }
+.settings-status:empty { display: none; }
+.settings-status.is-error { color: #7f343b; }
+.access-list { list-style: none; margin: 15px 0 0; padding: 0; }
+.access-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); padding: 9px 0; }
+.access-list li span { overflow-wrap: anywhere; }
+.settings-preview { display: block; max-width: 100%; max-height: 260px; object-fit: contain; border-radius: 8px; margin-bottom: 12px; }
+.color-fields input { width: 52px; height: 37px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+.photo-toggle { margin-top: 12px; }
+#save-color { margin-top: 14px; }
 dialog { border: 1px solid var(--line); border-radius: 16px; padding: 22px; width: min(420px, 92vw); box-shadow: 0 16px 60px #142d2450; color: var(--ink); }
 dialog::backdrop { background: #17271f70; }
 dialog h2 { font-size: 20px; overflow-wrap: anywhere; }

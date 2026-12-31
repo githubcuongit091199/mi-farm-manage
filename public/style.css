@@ -59,8 +59,12 @@ svg { flex: none; vertical-align: middle; }
 
 .workspace { display: grid; grid-template-columns: minmax(215px, 246px) minmax(0, 1fr); min-height: 100dvh; }
 .side { background: #fcfdfb; border-right: 1px solid var(--line); min-height: 100dvh; display: flex; flex-direction: column; padding: 25px 18px 18px; position: sticky; top: 0; height: 100dvh; }
-.side .brand { padding-inline: 8px; margin-bottom: 34px; }
-.nav-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; color: #245942; background: var(--active); border: 0; border-radius: 9px; text-align: left; font-weight: 650; }
+.side .brand { padding: 0 8px; margin-bottom: 30px; }
+.brand-home { width: fit-content; background: transparent; color: var(--ink); border: 0; border-radius: 9px; }
+#library-nav { display: grid; gap: 3px; overflow: auto; }
+.nav-button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; color: var(--ink); background: transparent; border: 0; border-radius: 9px; text-align: left; font-weight: 650; overflow-wrap: anywhere; }
+.nav-button:hover, .nav-button[aria-current="page"] { color: #245942; background: var(--active); }
+.nav-button span, .library-card span { min-width: 0; }
 .side-bottom { margin-top: auto; }
 .usage { padding: 13px 11px 19px; color: var(--muted); font-size: 12px; }
 .usage-label { color: var(--ink); font-weight: 650; font-size: 14px; }
@@ -75,6 +79,12 @@ progress::-moz-progress-bar { background: var(--green); }
 #email { color: var(--muted); }
 .account button { width: 32px; }
 .main { width: 100%; max-width: 1450px; padding: 26px clamp(20px, 3.5vw, 50px) 44px; }
+.home-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 25px; }
+.library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 13px; }
+.library-card { display: flex; align-items: center; gap: 13px; min-height: 82px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); text-align: left; font-weight: 650; overflow-wrap: anywhere; }
+.library-card:hover { border-color: #a6c2b0; background: #f8fbf7; }
+.library-card svg { color: var(--green); }
+#library-list-status { margin-top: 12px; }
 .toolbar, .actions { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
 .search-box { display: flex; align-items: center; gap: 10px; min-width: 0; width: min(100%, 435px); min-height: 45px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--paper); }
 .search-box:focus-within { outline: 2px solid #2c7a61; }
@@ -113,7 +123,7 @@ dialog { border: 1px solid var(--line); border-radius: 16px; padding: 22px; widt
 dialog::backdrop { background: #17271f70; }
 dialog h2 { font-size: 20px; overflow-wrap: anywhere; }
 dialog label, dialog form p { display: block; margin-top: 12px; }
-dialog input { width: 100%; border: 1px solid #bfcfc4; padding: 9px 10px; margin-top: 4px; border-radius: 8px; }
+dialog input, dialog select { width: 100%; border: 1px solid #bfcfc4; padding: 9px 10px; margin-top: 4px; border-radius: 8px; background: var(--paper); color: var(--ink); font: inherit; }
 dialog .actions { justify-content: end; margin-top: 19px; }
 .move-name { color: var(--muted); overflow-wrap: anywhere; }
 #move-dialog .crumbs { margin: 16px 0 8px; overflow-wrap: anywhere; }
@@ -134,7 +144,10 @@ dialog .actions { justify-content: end; margin-top: 19px; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; height: auto; min-height: 0; padding: 11px 16px; border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
   .side .brand { margin: 0; padding: 0; white-space: nowrap; }
-  .side nav, .usage, .account-title { display: none; }
+  .side { flex-wrap: wrap; }
+  #library-nav { display: flex; order: 1; flex-basis: 100%; gap: 4px; }
+  .nav-button { width: auto; flex: none; max-width: 70vw; }
+  .usage, .account-title { display: none; }
   .side-bottom { margin-top: 0; min-width: 0; }
   .account { border: 0; padding: 0; }
 }

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import { unstable_splitSqlQuery } from 'wrangler';
 
 const origin = 'http://localhost';
 const owner = 'ng.qcuong091199@gmail.com';
+const legacyFolder = '10000000-0000-0000-0000-000000000001';
 const worker = new Miniflare(convertV4MiniflareOptions({
   modules: [
     { type: 'ESModule', path: 'test-entry.js', contents: `
@@ -33,9 +34,16 @@ const worker = new Miniflare(convertV4MiniflareOptions({
 }));
 
 before(async () => {
-  const sql = await readFile(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
   const db = await worker.getD1Database('DB');
-  await db.batch(unstable_splitSqlQuery(sql).map(statement => db.prepare(statement)));
+  const directory = new URL('../migrations/', import.meta.url);
+  for (const name of (await readdir(directory)).filter(name => name.endsWith('.sql')).sort()) {
+    const sql = await readFile(new URL(name, directory), 'utf8');
+    await db.batch(unstable_splitSqlQuery(sql).map(statement => db.prepare(statement)));
+    if (name === '0001_initial.sql') {
+      await db.prepare("INSERT INTO entries (id, kind, name, search_name, created_at) VALUES (?, 'folder', 'Tài liệu cũ', 'tai lieu cu', 0)")
+        .bind(legacyFolder).run();
+    }
+  }
 });
 after(async () => worker.dispose());
 
@@ -212,4 +220,43 @@ test('renames and moves folders without detaching children or allowing concurren
 
   const competing = await Promise.all([edit(source, { parent: destination }), edit(destination, { parent: source })]);
   assert.deepEqual(competing.map(response => response.status).sort(), [200, 409]);
+});
+
+test('keeps the default library and supports isolated roots and moves across libraries', async () => {
+  const login = await authenticate('ok');
+  const cookie = login.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  const create = (path, data) => request(path, {
+    method: 'POST', cookie, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+  });
+  const browse = params => request('/api/entries?' + new URLSearchParams(params), { cookie }).then(r => r.json());
+
+  assert.equal((await request('/api/libraries')).status, 401);
+  const initial = await request('/api/libraries', { cookie }).then(r => r.json());
+  assert.deepEqual(initial.libraries, [{ id: null, name: 'Tệp của tôi' }]);
+  assert.equal((await create('/api/libraries', null)).status, 400);
+  assert.equal((await create('/api/libraries', { name: null })).status, 400);
+  assert.equal((await create('/api/libraries', { name: 'Tệp của tôi' })).status, 409);
+  const a = await create('/api/libraries', { name: 'Dự án' });
+  assert.equal(a.status, 201, await a.clone().text());
+  const library = await a.json();
+  assert.equal((await create('/api/libraries', { name: 'Dự án' })).status, 409);
+  assert.deepEqual((await request('/api/libraries', { cookie }).then(r => r.json())).libraries, [
+    { id: null, name: 'Tệp của tôi' }, library
+  ]);
+  const root = await browse({});
+  assert.ok(root.entries.some(entry => entry.id === legacyFolder));
+  assert.ok(!root.entries.some(entry => entry.id === library.id));
+  assert.deepEqual((await browse({ q: 'du an' })).entries, []);
+  assert.deepEqual((await browse({ parent: library.id })).library, library);
+  assert.deepEqual((await browse({ parent: library.id })).trail, []);
+  const nested = await create('/api/folders', { name: 'Hợp đồng', parent: library.id });
+  assert.equal(nested.status, 201);
+  const folder = await nested.json();
+  assert.deepEqual((await browse({ parent: folder.id })).trail, [{ id: folder.id, name: 'Hợp đồng' }]);
+  const move = (id, parent) => request('/api/folders/' + id, { method: 'PATCH', cookie, body: JSON.stringify({ parent }) });
+  assert.equal((await move(library.id, legacyFolder)).status, 404);
+  assert.equal((await move(legacyFolder, library.id)).status, 200);
+  assert.ok((await browse({ parent: library.id })).entries.some(entry => entry.id === legacyFolder));
+  assert.ok(!(await browse({})).entries.some(entry => entry.id === legacyFolder));
+  assert.equal((await move(legacyFolder, null)).status, 200);
 });

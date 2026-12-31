@@ -18,6 +18,8 @@ const state = {
   parent: null, offset: 0, next: null, maxUpload: 95_000_000, request: null, timer: null,
   uploading: false, pendingDelete: null, pendingRename: null, move: null
 };
+const defaultLibrary = { id: null, name: 'Tệp của tôi' };
+let libraries = [defaultLibrary];
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
@@ -66,8 +68,8 @@ function folderLink(label, destination, className, select = navigate) {
   return button;
 }
 
-function renderTrail(trail, searching, container = $('trail'), select = navigate) {
-  const root = folderLink('Tệp của tôi', null, '', select);
+function renderTrail(trail, searching, library = defaultLibrary, container = $('trail'), select = navigate) {
+  const root = folderLink(library.name, library.id, '', select);
   const nodes = [root];
   for (const folder of trail) {
     const separator = element('span');
@@ -154,6 +156,7 @@ function showEmpty(title, message) {
 }
 
 async function refresh() {
+  if ($('library-view').hidden) return;
   clearTimeout(state.timer);
   state.request?.abort();
   const request = new AbortController();
@@ -168,15 +171,16 @@ async function refresh() {
   $('previous').disabled = true;
   $('next').disabled = true;
   try {
-    const { entries, trail, next } = await api('/api/entries?' + params, { signal: request.signal });
+    const { entries, trail, next, library = defaultLibrary } = await api('/api/entries?' + params, { signal: request.signal });
     if (request.signal.aborted) return;
     if (!entries.length && state.offset) {
       state.offset = Math.max(0, state.offset - 60);
       return refresh();
     }
     state.next = next;
-    renderTrail(trail, query);
-    $('heading').textContent = query ? 'Kết quả tìm kiếm' : trail.at(-1)?.name ?? 'Tệp của tôi';
+    renderTrail(trail, query, library);
+    selectLibrary(library.id);
+    $('heading').textContent = query ? 'Kết quả tìm kiếm' : trail.at(-1)?.name ?? library.name;
     $('subheading').textContent = query ? `Tìm theo tên “${query}” trong toàn bộ kho.` : 'Duyệt thư mục và tài liệu trong kho của bạn.';
     if (!entries.length) {
       showEmpty(query ? 'Không tìm thấy kết quả' : 'Thư mục đang trống',
@@ -196,12 +200,52 @@ async function refresh() {
 }
 
 function navigate(parent) {
+  $('home-view').hidden = true;
+  $('library-view').hidden = false;
+  $('home').removeAttribute('aria-current');
   $('search').value = '';
   state.parent = parent;
   state.offset = 0;
   $('rows').replaceChildren();
   showEmpty('Đang tải…', '');
   void refresh();
+}
+
+function selectLibrary(id) {
+  for (const button of $('library-nav').children) {
+    if (id !== undefined && button.dataset.library === (id ?? '')) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+}
+
+function renderLibraries() {
+  const libraryButton = (library, className) => {
+    const button = folderLink(library.name, library.id, className);
+    button.innerHTML = icon('folder', className === 'library-card' ? 24 : 19);
+    button.append(element('span', '', library.name));
+    button.dataset.library = library.id ?? '';
+    return button;
+  };
+  $('library-nav').replaceChildren(...libraries.map(library => libraryButton(library, 'nav-button')));
+  $('library-cards').replaceChildren(...libraries.map(library => libraryButton(library, 'library-card')));
+}
+
+async function showHome() {
+  clearTimeout(state.timer);
+  state.request?.abort();
+  $('library-view').hidden = true;
+  $('home-view').hidden = false;
+  $('home').setAttribute('aria-current', 'page');
+  selectLibrary();
+  $('library-list-status').textContent = '';
+  try {
+    const data = await api('/api/libraries');
+    if ($('home-view').hidden) return;
+    libraries = data.libraries;
+    renderLibraries();
+  } catch (error) {
+    $('library-list-status').textContent = error.message;
+  }
 }
 
 async function refreshStorage() {
@@ -279,6 +323,11 @@ function promptMove(entry) {
   $('move-title').textContent = 'Di chuyển ' + entryLabel(entry);
   $('move-name').textContent = entry.name;
   $('move-trail').replaceChildren();
+  $('move-library').replaceChildren(...libraries.map(library => {
+    const option = element('option', '', library.name);
+    option.value = library.id ?? '';
+    return option;
+  }));
   $('move-dialog').showModal();
   void loadMoveFolder(entry.parent_id ?? null);
 }
@@ -298,10 +347,11 @@ async function loadMoveFolder(parent, offset = 0) {
   const query = new URLSearchParams({ folders: '1', offset: String(offset) });
   if (parent) query.set('parent', parent);
   try {
-    const { entries, trail, next } = await api('/api/entries?' + query, { signal: request.signal });
+    const { entries, trail, next, library = defaultLibrary } = await api('/api/entries?' + query, { signal: request.signal });
     if (request.signal.aborted) return;
     picker.parent = parent;
-    renderTrail(trail, false, $('move-trail'), loadMoveFolder);
+    $('move-library').value = library.id ?? '';
+    renderTrail(trail, false, library, $('move-trail'), loadMoveFolder);
     if (!offset) list.replaceChildren();
     const folders = entries.map(folder => {
       const button = folderLink(folder.name, folder.id, 'move-folder', loadMoveFolder);
@@ -336,7 +386,7 @@ async function loadMoveFolder(parent, offset = 0) {
   }
 }
 
-$('home').insertAdjacentHTML('afterbegin', icon('folder'));
+$('new-library').insertAdjacentHTML('afterbegin', icon('add'));
 $('new-folder').insertAdjacentHTML('afterbegin', icon('add'));
 $('upload').insertAdjacentHTML('afterbegin', icon('upload'));
 $('search-icon').innerHTML = icon('search');
@@ -344,7 +394,38 @@ $('logout').innerHTML = icon('logout');
 $('close-preview').innerHTML = icon('close');
 $('empty-icon').innerHTML = icon('folder', 27);
 
-$('home').onclick = () => navigate(null);
+$('home').onclick = () => { void showHome(); };
+$('new-library').onclick = () => {
+  $('library-form').reset();
+  $('library-error').textContent = '';
+  $('library-dialog').showModal();
+};
+$('cancel-library').onclick = () => $('library-dialog').close();
+$('library-dialog').oncancel = event => {
+  if ($('create-library').disabled) event.preventDefault();
+};
+$('library-form').onsubmit = async event => {
+  event.preventDefault();
+  if ($('create-library').disabled) return;
+  $('create-library').disabled = true;
+  $('cancel-library').disabled = true;
+  $('library-error').textContent = '';
+  try {
+    const library = await api('/api/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: $('library-name').value })
+    });
+    libraries = [...libraries.filter(item => item.id !== library.id), library];
+    renderLibraries();
+    $('library-dialog').close();
+    navigate(library.id);
+  } catch (error) {
+    $('library-error').textContent = error.message;
+  } finally {
+    $('create-library').disabled = false;
+    $('cancel-library').disabled = false;
+  }
+};
 $('search').oninput = () => {
   clearTimeout(state.timer);
   state.request?.abort();
@@ -354,7 +435,7 @@ $('search').oninput = () => {
   state.timer = setTimeout(refresh, 220);
 };
 document.addEventListener('keydown', event => {
-  if (event.key === '/' && !$('workspace').hidden && !document.querySelector('dialog[open]') &&
+  if (event.key === '/' && !$('workspace').hidden && !$('library-view').hidden && !document.querySelector('dialog[open]') &&
       !event.target.closest?.('input, textarea, [contenteditable]')) {
     event.preventDefault();
     $('search').focus();
@@ -422,6 +503,7 @@ $('rename-form').onsubmit = async event => {
   }
 };
 $('cancel-move').onclick = () => $('move-dialog').close();
+$('move-library').onchange = () => { void loadMoveFolder($('move-library').value || null); };
 $('move-dialog').oncancel = event => {
   if (state.move?.saving) event.preventDefault();
 };
@@ -434,6 +516,7 @@ $('move-form').onsubmit = async event => {
   const picker = state.move;
   if (!picker || $('confirm-move').disabled) return;
   picker.saving = true;
+  $('move-library').disabled = true;
   $('confirm-move').disabled = true;
   $('cancel-move').disabled = true;
   $('move-error').textContent = '';
@@ -447,6 +530,7 @@ $('move-form').onsubmit = async event => {
     $('confirm-move').disabled = false;
   } finally {
     picker.saving = false;
+    $('move-library').disabled = false;
     $('cancel-move').disabled = false;
   }
 };
@@ -494,7 +578,8 @@ async function start() {
     $('email').textContent = email;
     $('email').title = email;
     $('avatar').textContent = email.charAt(0).toUpperCase();
-    await Promise.all([refresh(), refreshStorage()]);
+    renderLibraries();
+    await Promise.all([showHome(), refreshStorage()]);
   } catch {
     showLogin('Không thể kết nối. Hãy thử tải lại trang.', false);
   }

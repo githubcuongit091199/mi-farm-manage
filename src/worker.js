@@ -9,6 +9,7 @@ const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 const maxUpload = 95_000_000;
 const capacity = 9_000_000_000;
 const pageSize = 60;
+const defaultLibrary = { id: null, name: 'Tệp của tôi' };
 const safeImages = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
 
 /** @param {string} text */
@@ -43,21 +44,48 @@ async function list(env, url) {
 
   const entries = query
     ? env.DB.prepare(`SELECT ${columns}, (SELECT name FROM entries p WHERE p.id = e.parent_id) AS parent_name
-        FROM entries e WHERE status = 'ready'${kindFilter} AND instr(search_name, ?) > 0
+        FROM entries e WHERE status = 'ready' AND is_library = 0${kindFilter} AND instr(search_name, ?) > 0
         ORDER BY kind DESC, search_name, id LIMIT ? OFFSET ?`).bind(query, pageSize + 1, offset)
-    : env.DB.prepare(`SELECT ${columns} FROM entries WHERE status = 'ready'${kindFilter} AND parent_id IS ?
+    : env.DB.prepare(`SELECT ${columns} FROM entries WHERE status = 'ready' AND is_library = 0${kindFilter} AND parent_id IS ?
         ORDER BY kind DESC, search_name, id LIMIT ? OFFSET ?`).bind(parent, pageSize + 1, offset);
-  const trail = env.DB.prepare(`WITH RECURSIVE tree(id, parent_id, name, depth) AS (
-      SELECT id, parent_id, name, 0 FROM entries WHERE id = ? AND kind = 'folder'
-      UNION ALL SELECT p.id, p.parent_id, p.name, t.depth + 1 FROM entries p JOIN tree t ON p.id = t.parent_id
-    ) SELECT id, name FROM tree ORDER BY depth DESC`).bind(parent);
+  const trail = env.DB.prepare(`WITH RECURSIVE tree(id, parent_id, name, is_library, depth) AS (
+      SELECT id, parent_id, name, is_library, 0 FROM entries WHERE id = ? AND kind = 'folder'
+      UNION ALL SELECT p.id, p.parent_id, p.name, p.is_library, t.depth + 1 FROM entries p JOIN tree t ON p.id = t.parent_id
+    ) SELECT id, name, is_library FROM tree ORDER BY depth DESC`).bind(parent);
   const [listed, breadcrumbs] = await env.DB.batch([entries, trail]);
-  if (parent && !breadcrumbs.results.length) throw new HttpError(404, 'Không tìm thấy thư mục.');
+  const path = /** @type {{id: string, name: string, is_library: 0|1}[]} */ (breadcrumbs.results);
+  if (parent && !path.length) throw new HttpError(404, 'Không tìm thấy thư mục.');
+  const root = path[0];
+  const library = root?.is_library === 1 ? { id: root.id, name: root.name } : defaultLibrary;
   return reply({
     entries: listed.results.slice(0, pageSize),
-    trail: breadcrumbs.results,
+    library,
+    trail: path.filter(folder => folder.is_library === 0).map(({ id, name }) => ({ id, name })),
     next: listed.results.length > pageSize ? offset + pageSize : null
   });
+}
+
+/** @param {Env} env */
+async function listLibraries(env) {
+  const { results } = await env.DB.prepare('SELECT id, name FROM entries WHERE is_library = 1 ORDER BY search_name, id').all();
+  return reply({ libraries: [defaultLibrary, ...results] });
+}
+
+/** @param {Env} env @param {Request} request */
+async function makeLibrary(env, request) {
+  const { name: input } = await readObject(request);
+  const name = nameOf(input);
+  const searchName = searchable(name);
+  if (searchName === searchable(defaultLibrary.name)) throw new HttpError(409, 'Tên thư viện đã tồn tại.');
+  const id = crypto.randomUUID();
+  try {
+    await env.DB.prepare(`INSERT INTO entries (id, kind, name, search_name, created_at, is_library)
+      VALUES (?, 'folder', ?, ?, ?, 1)`).bind(id, name, searchName, Date.now()).run();
+  } catch (error) {
+    if (String(error).includes('libraries_unique_name')) throw new HttpError(409, 'Tên thư viện đã tồn tại.');
+    throw error;
+  }
+  return reply({ id, name }, 201);
 }
 
 /** @param {Request} request */
@@ -108,7 +136,7 @@ async function editEntry(env, request, id, kind) {
         name = coalesce(?, name),
         search_name = coalesce(?, search_name),
         parent_id = CASE WHEN ? THEN ? ELSE parent_id END
-      WHERE id = ? AND kind = ? AND status = 'ready'
+      WHERE id = ? AND kind = ? AND status = 'ready' AND is_library = 0
         AND (? IS NULL OR EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder'))
         AND id NOT IN (SELECT id FROM parent_chain)
       RETURNING id`).bind(kind === 'folder' ? parent : null, name, name === null ? null : searchable(name),
@@ -123,7 +151,7 @@ async function editEntry(env, request, id, kind) {
 
   if (parent) {
     const status = await env.DB.prepare(`SELECT
-      EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = ? AND status = 'ready') AS source_exists,
+      EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = ? AND status = 'ready' AND is_library = 0) AS source_exists,
       EXISTS (SELECT 1 FROM entries WHERE id = ? AND kind = 'folder') AS target_exists`)
       .bind(id, kind, parent).first();
     if (status?.source_exists) {
@@ -239,6 +267,10 @@ export async function handle(request, env, googleFetch = fetch) {
     if (!session) throw new HttpError(401, 'Vui lòng đăng nhập bằng tài khoản Google được cấp quyền.');
 
     if (method === 'GET' && url.pathname === '/api/entries') return await list(env, url);
+    if (url.pathname === '/api/libraries') {
+      if (method === 'GET') return await listLibraries(env);
+      if (method === 'POST') return await makeLibrary(env, request);
+    }
     if (method === 'POST' && url.pathname === '/api/folders') return await makeFolder(env, request);
     const folderId = url.pathname.match(/^\/api\/folders\/([^/]+)$/)?.[1];
     if (method === 'PATCH' && folderId && idPattern.test(folderId)) {

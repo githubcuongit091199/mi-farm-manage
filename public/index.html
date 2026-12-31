@@ -43,10 +43,8 @@
   </div>
   <div class="workspace" id="workspace" hidden>
     <aside class="side">
-      <div class="brand"><img src="/mark.svg" alt="" width="38" height="38"> Kho Tệp</div>
-      <nav aria-label="Điều hướng chính">
-        <button type="button" id="home" class="nav-button" aria-current="page">Tệp của tôi</button>
-      </nav>
+      <button type="button" class="brand brand-home" id="home" aria-label="Kho Tệp, trang chủ"><img src="/mark.svg" alt="" width="38" height="38"> Kho Tệp</button>
+      <nav id="library-nav" aria-label="Thư viện"></nav>
       <div class="side-bottom">
         <div class="usage">
           <div class="usage-label">Dung lượng</div>
@@ -61,6 +59,15 @@
       </div>
     </aside>
     <main class="main">
+      <section id="home-view" aria-labelledby="home-heading" hidden>
+        <header class="home-header">
+          <h1 id="home-heading">Thư viện</h1>
+          <button type="button" id="new-library" class="button primary">Thư viện mới</button>
+        </header>
+        <div class="library-grid" id="library-cards"></div>
+        <p class="feedback" id="library-list-status" role="status"></p>
+      </section>
+      <div id="library-view" hidden>
       <header class="toolbar">
         <div class="search-box">
           <span id="search-icon" aria-hidden="true"></span>
@@ -95,8 +102,21 @@
         </div>
       </section>
       <p class="feedback" id="status" role="status"></p>
+      </div>
     </main>
   </div>
+  <dialog id="library-dialog" aria-labelledby="library-title">
+    <form id="library-form">
+      <h2 id="library-title">Tạo thư viện</h2>
+      <label for="library-name">Tên thư viện</label>
+      <input id="library-name" type="text" maxlength="255" required autofocus>
+      <p class="feedback" id="library-error" role="status"></p>
+      <div class="actions">
+        <button class="button secondary" id="cancel-library" type="button">Hủy</button>
+        <button class="button primary" id="create-library" type="submit">Tạo thư viện</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="folder-dialog">
     <form id="folder-form">
       <h2>Tạo thư mục</h2>
@@ -129,6 +149,8 @@
     <form id="move-form">
       <h2 id="move-title">Di chuyển tệp</h2>
       <p id="move-name" class="move-name"></p>
+      <label for="move-library">Thư viện đích</label>
+      <select id="move-library"></select>
       <nav class="crumbs" id="move-trail" aria-label="Đường dẫn thư mục đích"></nav>
       <div class="move-folders" id="move-folders" aria-label="Thư mục con"></div>
       <button class="button secondary" id="move-more" type="button" hidden>Xem thêm thư mục</button>

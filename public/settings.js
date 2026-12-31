@@ -1,5 +1,8 @@
 const $ = id => document.getElementById(id);
-const defaultAppearance = { color: '#315b51', showPhoto: true };
+const defaultAppearance = { color: '#315b51', showPhoto: true, palette: null };
+const defaultPalette = { text: '#f6fcf8', panel: '#142b24', button: '#19533e', accent: '#c4f4df', border: '#e5fff0', opacity: 68 };
+const colorFields = { text: 'text-color', panel: 'panel-color', button: 'button-color', accent: 'accent-color', border: 'border-color' };
+const colorPattern = /^#[0-9a-f]{6}$/i;
 const backgroundUrl = '/api/workspace-background';
 
 function foreground(color) {
@@ -23,13 +26,31 @@ export function initSettings({ api, open, logout }) {
   }
 
   function applyTheme(data) {
-    const color = typeof data?.color === 'string' && /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : defaultAppearance.color;
-    theme = { color, showPhoto: data?.showPhoto !== false };
+    const color = typeof data?.color === 'string' && colorPattern.test(data.color) ? data.color : defaultAppearance.color;
+    const palette = data?.palette ?? null;
+    theme = { color, showPhoto: data?.showPhoto !== false, palette };
+    for (const [key, field] of Object.entries(colorFields)) {
+      $(field).value = palette?.[key] ?? defaultPalette[key];
+    }
+    const surface = $('panel-color').value;
+    const button = $('button-color').value;
+    const text = typeof palette?.text === 'string' && colorPattern.test(palette.text) ? palette.text : null;
+    const opacity = Number.isInteger(palette?.opacity) && palette.opacity >= 35 && palette.opacity <= 95 ? palette.opacity : defaultPalette.opacity;
     $('workspace').classList.toggle('has-photo', theme.showPhoto);
     $('workspace').style.setProperty('--workspace-color', color);
-    $('workspace').style.setProperty('--workspace-text', theme.showPhoto ? '#fff' : foreground(color));
+    $('workspace').style.setProperty('--workspace-text', text ?? (theme.showPhoto ? '#fff' : foreground(color)));
+    const root = document.documentElement.style;
+    root.setProperty('--theme-ink', text ?? (palette ? foreground(surface) : defaultPalette.text));
+    root.setProperty('--theme-panel', surface);
+    root.setProperty('--theme-button', button);
+    root.setProperty('--theme-button-text', text ?? foreground(button));
+    root.setProperty('--theme-accent', $('accent-color').value);
+    root.setProperty('--theme-border', $('border-color').value);
+    root.setProperty('--theme-opacity', opacity + '%');
     $('background-color').value = color;
-    $('color-code').textContent = color;
+    $('auto-text-color').checked = text === null;
+    $('panel-transparency').value = String(100 - opacity);
+    $('transparency-value').textContent = (100 - opacity) + '%';
     $('show-photo').checked = theme.showPhoto;
   }
 
@@ -170,24 +191,34 @@ export function initSettings({ api, open, logout }) {
       $('save-photo').disabled = false;
     }
   };
-  $('background-color').oninput = () => { $('color-code').textContent = $('background-color').value; };
-  $('color-form').onsubmit = async event => {
-    event.preventDefault();
+  $('text-color').oninput = () => { $('auto-text-color').checked = false; };
+  $('panel-transparency').oninput = () => {
+    $('transparency-value').textContent = $('panel-transparency').value + '%';
+  };
+  async function saveTheme(data) {
     if ($('save-color').disabled) return;
     $('save-color').disabled = true;
+    $('reset-palette').disabled = true;
     status('color-status');
     try {
-      const data = await json('/api/settings/appearance', 'PATCH', {
-        color: $('background-color').value, showPhoto: $('show-photo').checked
-      });
-      applyTheme(data);
-      status('color-status', 'Đã lưu màu nền.');
+      applyTheme(await json('/api/settings/appearance', 'PATCH', data));
+      status('color-status', 'Đã lưu giao diện.');
     } catch (error) {
       status('color-status', error.message, true);
     } finally {
       $('save-color').disabled = false;
+      $('reset-palette').disabled = false;
     }
+  }
+  $('color-form').onsubmit = event => {
+    event.preventDefault();
+    const colors = Object.fromEntries(Object.entries(colorFields).map(([key, field]) => [key, $(field).value]));
+    void saveTheme({
+      color: $('background-color').value, showPhoto: $('show-photo').checked,
+      palette: { ...colors, text: $('auto-text-color').checked ? null : colors.text, opacity: 100 - Number($('panel-transparency').value) }
+    });
   };
+  $('reset-palette').onclick = () => { void saveTheme({ ...theme, palette: null }); };
 
   return ({ email, admin, appearance }) => {
     $('settings-email').textContent = email;

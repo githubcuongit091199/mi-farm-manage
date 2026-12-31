@@ -107,7 +107,7 @@ test('lets only the owner change login access, photo and color', async () => {
   });
   const storedTheme = () => request('/api/session', { cookie }).then(r => r.json()).then(data => data.appearance);
   assert.equal((await request(access)).status, 401);
-  assert.deepEqual(await storedTheme(), { color: '#315b51', showPhoto: true });
+  assert.deepEqual(await storedTheme(), { color: '#315b51', showPhoto: true, palette: null });
   assert.equal((await json(access, 'POST', null)).status, 400);
   assert.equal((await json(access, 'POST', { email: 'invalid' })).status, 400);
   assert.equal((await json(access, 'DELETE', { email: owner })).status, 409);
@@ -122,7 +122,20 @@ test('lets only the owner change login access, photo and color', async () => {
   assert.equal((await json(theme, 'PATCH', { color: null, showPhoto: true })).status, 400);
   assert.equal((await json(theme, 'PATCH', { color: '#D8E9E6' })).status, 400);
   assert.equal((await json(theme, 'PATCH', { color: '#D8E9E6', showPhoto: false })).status, 200);
-  assert.deepEqual(await storedTheme(), { color: '#d8e9e6', showPhoto: false });
+  assert.deepEqual(await storedTheme(), { color: '#d8e9e6', showPhoto: false, palette: null });
+  const palette = { text: '#FFF0DB', panel: '#263143', button: '#554873', accent: '#AACCF4', border: '#98A7BA', opacity: 55 };
+  const validTheme = { color: '#d8e9e6', showPhoto: false, palette };
+  assert.equal((await json(theme, 'PATCH', validTheme, memberCookie)).status, 403);
+  assert.equal((await json(theme, 'PATCH', validTheme)).status, 200);
+  const expectedPalette = { ...palette, text: '#fff0db', accent: '#aaccf4', border: '#98a7ba' };
+  assert.deepEqual((await storedTheme()).palette, expectedPalette);
+  for (const invalid of [{ ...palette, text: '' }, { ...palette, panel: null }, { ...palette, opacity: 100 }, []]) {
+    assert.equal((await json(theme, 'PATCH', { ...validTheme, palette: invalid })).status, 400);
+  }
+  assert.equal((await json(theme, 'PATCH', { color: '#ABCDEF', showPhoto: true })).status, 200);
+  assert.deepEqual((await storedTheme()).palette, expectedPalette);
+  assert.equal((await json(theme, 'PATCH', { color: '#ABCDEF', showPhoto: true, palette: null })).status, 200);
+  assert.deepEqual(await storedTheme(), { color: '#abcdef', showPhoto: true, palette: null });
 
   assert.equal((await request(photo, { method: 'PUT', cookie })).status, 400);
   const rejected = await request(photo, { method: 'PUT', cookie, body: '<svg/>', headers: { 'Content-Length': '6' } });

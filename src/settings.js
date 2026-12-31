@@ -6,27 +6,64 @@ const backgroundKey = 'settings/workspace-background.webp';
 const maxPhotoBytes = 5_000_000;
 const colorPattern = /^#[0-9a-f]{6}$/i;
 
+/** @param {unknown} value */
+function normalizedColor(value) {
+  return typeof value === 'string' && colorPattern.test(value) ? value.toLowerCase() : null;
+}
+
+/** @param {unknown} input */
+function paletteOf(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const { text, panel, button, accent, border, opacity } = /** @type {Record<string, unknown>} */ (input);
+  const colors = [panel, button, accent, border].map(normalizedColor);
+  const [surface, control, highlight, edge] = colors;
+  const textColor = normalizedColor(text);
+  if ((text !== null && !textColor) || !surface || !control || !highlight || !edge ||
+      typeof opacity !== 'number' || !Number.isInteger(opacity) || opacity < 35 || opacity > 95) return null;
+  return { text: textColor, panel: surface, button: control, accent: highlight, border: edge, opacity };
+}
+
+/** @param {unknown} input */
+function storedPalette(input) {
+  if (typeof input !== 'string') return null;
+  try { return paletteOf(JSON.parse(input)); }
+  catch { return null; }
+}
+
 /** @param {Env} env */
 export async function appearance(env) {
-  const row = await env.DB.prepare('SELECT background_color, show_photo FROM workspace_settings WHERE id = 1').first();
-  const color = row?.background_color;
+  const row = await env.DB.prepare(`SELECT s.background_color, s.show_photo, p.palette
+    FROM workspace_settings s LEFT JOIN workspace_palette p ON p.id = s.id WHERE s.id = 1`).first();
   return {
-    color: typeof color === 'string' && colorPattern.test(color) ? color : '#315b51',
-    showPhoto: row?.show_photo !== 0
+    color: normalizedColor(row?.background_color) ?? '#315b51',
+    showPhoto: row?.show_photo !== 0,
+    palette: storedPalette(row?.palette)
   };
 }
 
 /** @param {Env} env @param {Request} request */
 export async function saveAppearance(env, request) {
-  const { color, showPhoto } = await readObject(request);
-  if (typeof color !== 'string' || !colorPattern.test(color) || typeof showPhoto !== 'boolean') {
+  const data = await readObject(request);
+  const color = normalizedColor(data.color);
+  const { showPhoto } = data;
+  if (!color || typeof showPhoto !== 'boolean') {
     throw new HttpError(400, 'Màu nền hoặc chế độ ảnh không hợp lệ.');
   }
-  const normalized = color.toLowerCase();
-  await env.DB.prepare(`INSERT INTO workspace_settings VALUES (1, ?, ?)
+  const updates = [env.DB.prepare(`INSERT INTO workspace_settings VALUES (1, ?, ?)
     ON CONFLICT(id) DO UPDATE SET background_color = excluded.background_color, show_photo = excluded.show_photo`)
-    .bind(normalized, showPhoto ? 1 : 0).run();
-  return reply({ color: normalized, showPhoto });
+    .bind(color, showPhoto ? 1 : 0)];
+  if (Object.hasOwn(data, 'palette')) {
+    if (data.palette === null) {
+      updates.push(env.DB.prepare('DELETE FROM workspace_palette WHERE id = 1'));
+    } else {
+      const palette = paletteOf(data.palette);
+      if (!palette) throw new HttpError(400, 'Bảng màu hoặc độ trong suốt không hợp lệ.');
+      updates.push(env.DB.prepare(`INSERT INTO workspace_palette VALUES (1, ?)
+        ON CONFLICT(id) DO UPDATE SET palette = excluded.palette`).bind(JSON.stringify(palette)));
+    }
+  }
+  await env.DB.batch(updates);
+  return reply(await appearance(env));
 }
 
 /** @param {Env} env */

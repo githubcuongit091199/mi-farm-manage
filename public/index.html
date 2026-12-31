@@ -74,7 +74,7 @@
             <button id="tab-account" type="button" role="tab" aria-selected="true" aria-controls="settings-account">Tài khoản</button>
             <button id="tab-access" type="button" role="tab" aria-selected="false" aria-controls="settings-access" tabindex="-1" hidden>Quyền đăng nhập</button>
             <button id="tab-photo" type="button" role="tab" aria-selected="false" aria-controls="settings-photo" tabindex="-1" hidden>Ảnh nền</button>
-            <button id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="settings-color" tabindex="-1" hidden>Màu nền</button>
+            <button id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="settings-color" tabindex="-1" hidden>Màu giao diện</button>
           </div>
           <section id="settings-account" class="settings-content" role="tabpanel" aria-labelledby="tab-account">
             <p class="account-title">Tài khoản Google đang đăng nhập</p>
@@ -107,14 +107,22 @@
           </section>
           <section id="settings-color" class="settings-content" role="tabpanel" aria-labelledby="tab-color" hidden>
             <form id="color-form">
-              <label for="background-color">Màu nền</label>
-              <div class="settings-fields color-fields">
-                <input id="background-color" type="color" value="#315b51">
-                <output id="color-code" for="background-color">#315b51</output>
+              <div class="theme-grid">
+                <label for="background-color">Màu nền <input id="background-color" type="color" value="#315b51"></label>
+                <label for="text-color">Màu chữ <input id="text-color" type="color" value="#f6fcf8"></label>
+                <label for="panel-color">Màu khung <input id="panel-color" type="color" value="#142b24"></label>
+                <label for="button-color">Màu nút <input id="button-color" type="color" value="#19533e"></label>
+                <label for="accent-color">Màu nhấn <input id="accent-color" type="color" value="#c4f4df"></label>
+                <label for="border-color">Màu viền <input id="border-color" type="color" value="#e5fff0"></label>
               </div>
+              <label class="photo-toggle"><input id="auto-text-color" type="checkbox" checked> Tự động chọn màu chữ</label>
               <label class="photo-toggle"><input id="show-photo" type="checkbox" checked> Hiện ảnh nền</label>
-              <p class="settings-help">Màu sẽ phủ nhẹ lên ảnh khi bật ảnh nền.</p>
-              <button type="submit" id="save-color" class="button primary">Lưu màu nền</button>
+              <label class="photo-toggle" for="panel-transparency">Độ trong suốt của khung <output id="transparency-value" for="panel-transparency">32%</output></label>
+              <input id="panel-transparency" type="range" min="5" max="65" value="32">
+              <div class="settings-fields theme-actions">
+                <button type="submit" id="save-color" class="button primary">Lưu giao diện</button>
+                <button type="button" id="reset-palette" class="button secondary">Khôi phục bảng màu</button>
+              </div>
               <p id="color-status" class="settings-status" role="status"></p>
             </form>
           </section>

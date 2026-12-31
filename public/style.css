@@ -81,9 +81,12 @@ progress::-moz-progress-bar { background: var(--green); }
 .main { width: 100%; max-width: 1450px; padding: 26px clamp(20px, 3.5vw, 50px) 44px; }
 .home-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 25px; }
 .library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); gap: 13px; }
-.library-card { display: flex; align-items: center; gap: 13px; min-height: 82px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--ink); text-align: left; font-weight: 650; overflow-wrap: anywhere; }
-.library-card:hover { border-color: #a6c2b0; background: #f8fbf7; }
+.library-tile { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.library-tile:hover, .library-tile:focus-within { border-color: #a6c2b0; background: #f8fbf7; }
+.library-card { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 82px; padding: 12px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); text-align: left; font-weight: 650; overflow-wrap: anywhere; }
 .library-card svg { color: var(--green); }
+.library-actions { display: flex; padding-right: 5px; }
+.library-actions .icon-button { width: 32px; }
 #library-list-status { margin-top: 12px; }
 .toolbar, .actions { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
 .search-box { display: flex; align-items: center; gap: 10px; min-width: 0; width: min(100%, 435px); min-height: 45px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--paper); }

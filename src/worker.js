@@ -71,21 +71,50 @@ async function listLibraries(env) {
   return reply({ libraries: [defaultLibrary, ...results] });
 }
 
-/** @param {Env} env @param {Request} request */
-async function makeLibrary(env, request) {
+/** @param {Env} env @param {Request} request @param {string} [libraryId] */
+async function saveLibrary(env, request, libraryId) {
   const { name: input } = await readObject(request);
   const name = nameOf(input);
   const searchName = searchable(name);
   if (searchName === searchable(defaultLibrary.name)) throw new HttpError(409, 'Tên thư viện đã tồn tại.');
-  const id = crypto.randomUUID();
+  const id = libraryId ?? crypto.randomUUID();
   try {
-    await env.DB.prepare(`INSERT INTO entries (id, kind, name, search_name, created_at, is_library)
-      VALUES (?, 'folder', ?, ?, ?, 1)`).bind(id, name, searchName, Date.now()).run();
+    if (libraryId) {
+      const updated = await env.DB.prepare('UPDATE entries SET name = ?, search_name = ? WHERE id = ? AND is_library = 1 RETURNING id')
+        .bind(name, searchName, id).first();
+      if (!updated) throw new HttpError(404, 'Không tìm thấy thư viện.');
+    } else {
+      await env.DB.prepare(`INSERT INTO entries (id, kind, name, search_name, created_at, is_library)
+        VALUES (?, 'folder', ?, ?, ?, 1)`).bind(id, name, searchName, Date.now()).run();
+    }
   } catch (error) {
     if (String(error).includes('libraries_unique_name')) throw new HttpError(409, 'Tên thư viện đã tồn tại.');
     throw error;
   }
-  return reply({ id, name }, 201);
+  return reply({ id, name }, libraryId ? 200 : 201);
+}
+
+/** @param {Env} env @param {string} id */
+async function deleteLibrary(env, id) {
+  const tree = `WITH RECURSIVE subtree(id) AS (
+    SELECT id FROM entries WHERE id = ? AND is_library = 1
+    UNION ALL SELECT e.id FROM entries e JOIN subtree p ON e.parent_id = p.id
+      WHERE e.kind = 'folder' AND e.status = 'ready'
+  )`;
+  const uploadsFinished = "NOT EXISTS (SELECT 1 FROM entries WHERE status = 'pending' AND parent_id IN (SELECT id FROM subtree))";
+  const [files, folders] = await env.DB.batch([
+    env.DB.prepare(`${tree} UPDATE entries SET status = 'deleting', parent_id = NULL
+      WHERE kind = 'file' AND parent_id IN (SELECT id FROM subtree) AND ${uploadsFinished}`).bind(id),
+    env.DB.prepare(`${tree} DELETE FROM entries
+      WHERE id IN (SELECT id FROM subtree) AND ${uploadsFinished}`).bind(id)
+  ]);
+  if (!folders.meta.changes) {
+    const library = await env.DB.prepare('SELECT id FROM entries WHERE id = ? AND is_library = 1').bind(id).first();
+    if (!library) throw new HttpError(404, 'Không tìm thấy thư viện.');
+    throw new HttpError(409, 'Thư viện đang có tệp tải lên. Hãy thử lại khi tải xong.');
+  }
+  if (files.meta.changes) await purgeDeletedFiles(env).catch(error => console.error('Storage cleanup', error));
+  return reply({ ok: true });
 }
 
 /** @param {Request} request */
@@ -237,13 +266,30 @@ async function download(env, id, url) {
 }
 
 /** @param {Env} env */
+async function purgeDeletedFiles(env) {
+  const size = 50;
+  for (let batch = 0; batch < 10; batch++) {
+    const { results } = await env.DB.prepare("SELECT id FROM entries WHERE status = 'deleting' LIMIT ?")
+      .bind(size).all();
+    const ids = results.map(row => row.id).filter(id => typeof id === 'string');
+    if (!ids.length) return;
+    await env.FILES.delete(ids);
+    const placeholders = ids.map(() => '?').join(', ');
+    await env.DB.prepare(`DELETE FROM entries WHERE status = 'deleting' AND id IN (${placeholders})`)
+      .bind(...ids).run();
+    if (results.length < size) return;
+  }
+}
+
+/** @param {Env} env */
 async function cleanup(env) {
-  const stale = await env.DB.prepare(`SELECT id, status FROM entries
-    WHERE kind = 'file' AND (status = 'deleting' OR (status = 'pending' AND created_at < ?))
+  await purgeDeletedFiles(env).catch(error => console.error('Storage cleanup', error));
+  const stale = await env.DB.prepare(`SELECT id FROM entries
+    WHERE status = 'pending' AND created_at < ?
     ORDER BY created_at LIMIT 50`).bind(Date.now() - 86_400_000).all();
   for (const row of stale.results) {
-    if (typeof row.id !== 'string' || (row.status !== 'deleting' && row.status !== 'pending')) continue;
-    try { await purgeFile(env, row.id, row.status); }
+    if (typeof row.id !== 'string') continue;
+    try { await purgeFile(env, row.id, 'pending'); }
     catch (error) { console.error('Storage cleanup', error); }
   }
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(Date.now()).run();
@@ -269,7 +315,12 @@ export async function handle(request, env, googleFetch = fetch) {
     if (method === 'GET' && url.pathname === '/api/entries') return await list(env, url);
     if (url.pathname === '/api/libraries') {
       if (method === 'GET') return await listLibraries(env);
-      if (method === 'POST') return await makeLibrary(env, request);
+      if (method === 'POST') return await saveLibrary(env, request);
+    }
+    const libraryId = url.pathname.match(/^\/api\/libraries\/([^/]+)$/)?.[1];
+    if (libraryId && idPattern.test(libraryId)) {
+      if (method === 'PATCH') return await saveLibrary(env, request, libraryId);
+      if (method === 'DELETE') return await deleteLibrary(env, libraryId);
     }
     if (method === 'POST' && url.pathname === '/api/folders') return await makeFolder(env, request);
     const folderId = url.pathname.match(/^\/api\/folders\/([^/]+)$/)?.[1];

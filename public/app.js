@@ -20,6 +20,8 @@ const state = {
 };
 const defaultLibrary = { id: null, name: 'Tệp của tôi' };
 let libraries = [defaultLibrary];
+let libraryRequest = null;
+let libraryToRename = null;
 const date = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' });
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/bmp']);
@@ -227,7 +229,25 @@ function renderLibraries() {
     return button;
   };
   $('library-nav').replaceChildren(...libraries.map(library => libraryButton(library, 'nav-button')));
-  $('library-cards').replaceChildren(...libraries.map(library => libraryButton(library, 'library-card')));
+  $('library-cards').replaceChildren(...libraries.map(library => {
+    const tile = element('div', 'library-tile');
+    tile.append(libraryButton(library, 'library-card'));
+    if (library.id) {
+      const actions = element('div', 'library-actions');
+      actions.append(
+        action('edit', 'Đổi tên thư viện ' + library.name, null, () => promptLibrary(library)),
+        action('trash', 'Xóa thư viện ' + library.name, null, () => promptDelete({ ...library, kind: 'library' }))
+      );
+      tile.append(actions);
+    }
+    return tile;
+  }));
+}
+
+function setLibraries(next) {
+  libraryRequest?.abort();
+  libraries = next;
+  renderLibraries();
 }
 
 async function showHome() {
@@ -238,13 +258,16 @@ async function showHome() {
   $('home').setAttribute('aria-current', 'page');
   selectLibrary();
   $('library-list-status').textContent = '';
+  libraryRequest?.abort();
+  const request = new AbortController();
+  libraryRequest = request;
   try {
-    const data = await api('/api/libraries');
-    if ($('home-view').hidden) return;
+    const data = await api('/api/libraries', { signal: request.signal });
+    if (request.signal.aborted || $('home-view').hidden) return;
     libraries = data.libraries;
     renderLibraries();
   } catch (error) {
-    $('library-list-status').textContent = error.message;
+    if (!request.signal.aborted) $('library-list-status').textContent = error.message;
   }
 }
 
@@ -291,7 +314,13 @@ async function uploadFiles(files) {
 
 function promptDelete(entry) {
   state.pendingDelete = entry;
-  $('delete-text').textContent = `Xóa vĩnh viễn “${entry.name}” khỏi kho?`;
+  const library = entry.kind === 'library';
+  const label = library ? 'Xóa thư viện' : 'Xóa tệp';
+  $('delete-title').textContent = label + '?';
+  $('confirm-delete').textContent = label;
+  $('delete-text').textContent = library
+    ? `Xóa vĩnh viễn thư viện “${entry.name}” cùng tất cả thư mục và tệp bên trong?`
+    : `Xóa vĩnh viễn “${entry.name}” khỏi kho?`;
   $('delete-error').textContent = '';
   $('delete-dialog').showModal();
 }
@@ -395,11 +424,16 @@ $('close-preview').innerHTML = icon('close');
 $('empty-icon').innerHTML = icon('folder', 27);
 
 $('home').onclick = () => { void showHome(); };
-$('new-library').onclick = () => {
-  $('library-form').reset();
+function promptLibrary(library = null) {
+  libraryToRename = library?.id ?? null;
+  $('library-title').textContent = libraryToRename ? 'Đổi tên thư viện' : 'Tạo thư viện';
+  $('create-library').textContent = libraryToRename ? 'Lưu tên' : 'Tạo thư viện';
+  $('library-name').value = library?.name ?? '';
   $('library-error').textContent = '';
   $('library-dialog').showModal();
-};
+  if (libraryToRename) $('library-name').select();
+}
+$('new-library').onclick = () => promptLibrary();
 $('cancel-library').onclick = () => $('library-dialog').close();
 $('library-dialog').oncancel = event => {
   if ($('create-library').disabled) event.preventDefault();
@@ -410,15 +444,16 @@ $('library-form').onsubmit = async event => {
   $('create-library').disabled = true;
   $('cancel-library').disabled = true;
   $('library-error').textContent = '';
+  const id = libraryToRename;
+  const path = id ? '/api/libraries/' + encodeURIComponent(id) : '/api/libraries';
   try {
-    const library = await api('/api/libraries', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const library = await api(path, {
+      method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: $('library-name').value })
     });
-    libraries = [...libraries.filter(item => item.id !== library.id), library];
-    renderLibraries();
+    setLibraries(id ? libraries.map(item => item.id === id ? library : item) : [...libraries, library]);
     $('library-dialog').close();
-    navigate(library.id);
+    if (!id) navigate(library.id);
   } catch (error) {
     $('library-error').textContent = error.message;
   } finally {
@@ -535,19 +570,33 @@ $('move-form').onsubmit = async event => {
   }
 };
 $('cancel-delete').onclick = () => $('delete-dialog').close();
+$('delete-dialog').oncancel = event => {
+  if ($('confirm-delete').disabled) event.preventDefault();
+};
 $('delete-form').onsubmit = async event => {
   event.preventDefault();
-  if (!state.pendingDelete) return;
+  const entry = state.pendingDelete;
+  if (!entry?.id || $('confirm-delete').disabled) return;
+  const library = entry.kind === 'library';
+  const path = library ? '/api/libraries/' : '/api/files/';
   $('confirm-delete').disabled = true;
+  $('cancel-delete').disabled = true;
+  $('delete-error').textContent = '';
   try {
-    await api('/api/files/' + encodeURIComponent(state.pendingDelete.id), { method: 'DELETE' });
+    await api(path + encodeURIComponent(entry.id), { method: 'DELETE' });
     $('delete-dialog').close();
+    if (library) {
+      setLibraries(libraries.filter(item => item.id !== entry.id));
+      await refreshStorage();
+      return;
+    }
     $('status').textContent = 'Đã xóa tệp.';
     await Promise.all([refresh(), refreshStorage()]);
   } catch (error) {
     $('delete-error').textContent = error.message;
   } finally {
     $('confirm-delete').disabled = false;
+    $('cancel-delete').disabled = false;
   }
 };
 $('logout').onclick = async () => {

@@ -260,3 +260,56 @@ test('keeps the default library and supports isolated roots and moves across lib
   assert.ok(!(await browse({})).entries.some(entry => entry.id === legacyFolder));
   assert.equal((await move(legacyFolder, null)).status, 200);
 });
+
+test('renames a library and deletes its subtree and objects after uploads finish', async () => {
+  const login = await authenticate('ok');
+  const cookie = login.headers.getSetCookie().find(value => value.startsWith('kho_session=')).split(';')[0];
+  const change = (path, method, data, options = {}) => request(path, {
+    method, cookie, headers: { 'Content-Type': 'application/json' },
+    body: data === undefined ? undefined : JSON.stringify(data), ...options
+  });
+  const usage = () => request('/api/storage', { cookie }).then(r => r.json()).then(data => data.bytes);
+  const initialBytes = await usage();
+  const { id } = await change('/api/libraries', 'POST', { name: 'Bản nháp' }).then(r => r.json());
+  const path = '/api/libraries/' + id;
+  const { id: subfolder } = await change('/api/folders', 'POST', { name: 'Bên trong', parent: id }).then(r => r.json());
+  const uploaded = await request('/api/files?' + new URLSearchParams({ name: 'Tài liệu thư viện.bin', parent: subfolder }), {
+    method: 'POST', cookie, headers: { 'Content-Length': '2' }, body: new Uint8Array([10, 20])
+  });
+  assert.equal(uploaded.status, 201);
+  const file = (await uploaded.json()).id;
+
+  assert.equal((await change(path, 'PATCH', { name: null })).status, 400);
+  assert.equal((await change(path, 'PATCH', { name: 'Dự án' })).status, 409);
+  assert.equal((await change(path, 'PATCH', { name: 'TỆP CỦA TÔI' })).status, 409);
+  const renamed = await change(path, 'PATCH', { name: 'Đã đổi thư viện' });
+  assert.equal(renamed.status, 200);
+  assert.deepEqual(await renamed.json(), { id, name: 'Đã đổi thư viện' });
+  const nested = await request('/api/entries?parent=' + subfolder, { cookie }).then(r => r.json());
+  assert.equal(nested.library.name, 'Đã đổi thư viện');
+  assert.equal(nested.entries[0].id, file);
+
+  assert.equal((await change(path, 'DELETE', undefined, { cookie: undefined })).status, 401);
+  assert.equal((await change(path, 'DELETE', undefined, { sameOrigin: false })).status, 403);
+  assert.equal((await change('/api/libraries/' + legacyFolder, 'DELETE')).status, 404);
+  const pending = '10000000-0000-0000-0000-000000000002';
+  const db = await worker.getD1Database('DB');
+  await db.prepare(`INSERT INTO entries (id, parent_id, kind, name, search_name, created_at, size, mime, status)
+    VALUES (?, ?, 'file', 'pending.bin', 'pending.bin', 0, 1, 'application/octet-stream', 'pending')`)
+    .bind(pending, subfolder).run();
+  assert.equal((await change(path, 'DELETE')).status, 409);
+  assert.equal((await request('/api/files/' + file, { cookie })).status, 200);
+  assert.equal(await usage(), initialBytes + 3);
+
+  const bucket = await worker.getR2Bucket('FILES');
+  await bucket.put(pending, new Uint8Array([30]));
+  await db.prepare("UPDATE entries SET status = 'ready' WHERE id = ?").bind(pending).run();
+  const deleted = await change(path, 'DELETE');
+  assert.equal(deleted.status, 200, await deleted.clone().text());
+  assert.equal((await change(path, 'DELETE')).status, 404);
+  assert.equal((await request('/api/entries?parent=' + subfolder, { cookie })).status, 404);
+  assert.equal((await request('/api/files/' + file, { cookie })).status, 404);
+  assert.equal(await bucket.head(file), null);
+  assert.equal(await bucket.head(pending), null);
+  assert.equal(await usage(), initialBytes);
+});
